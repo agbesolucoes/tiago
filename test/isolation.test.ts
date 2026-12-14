@@ -17,7 +17,7 @@ describe("isolamento entre workspaces", () => {
       expect(await json(await call(b, "GET", path))).toEqual([]);
     }
     const search = await json(await call(b, "GET", "/api/search?q=secret"));
-    expect(search).toEqual({ tasks: [], projects: [], ideas: [], events: [] });
+    expect(search).toEqual({ tasks: [], projects: [], ideas: [], events: [], notes: [] });
 
     const items: [string, string][] = [
       ["projects", project.id],

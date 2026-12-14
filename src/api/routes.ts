@@ -2,7 +2,7 @@ import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, lt, ne, or, sql,
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Hono, type Context } from "hono";
 import { enqueueStatements, processJobs } from "../integrations/calendar-sync";
-import { attachments, auditLog, events, ideas, memberships, users, ideaStatuses, ideaTags, priorities, projects, projectStatuses, tags, tasks, taskStatuses } from "../db/schema";
+import { attachments, auditLog, boardNotes, events, ideas, memberships, users, ideaStatuses, ideaTags, priorities, projects, projectStatuses, tags, tasks, taskStatuses } from "../db/schema";
 import { newId } from "../lib/crypto";
 import { eventView, listOccurrences, type EventRow } from "../lib/occurrences";
 import { isOccurrence, seriesEnd, toRRule } from "../lib/recurrence";
@@ -21,16 +21,22 @@ import {
   ValidationError,
 } from "./helpers";
 import { deleteEventStatements } from "./event-delete";
+import { registerBoardNotes } from "./board-notes";
 import { registerMarket } from "./market";
 import { registerNotes } from "./notes";
+import { registerSecretary } from "./secretary";
+import { registerNotifications } from "./notifications";
 import { registerTaskDetails } from "./task-details";
 import * as s from "./schemas";
 
 export const api = new Hono<AppEnv>();
 api.use("*", requireMember);
 registerNotes(api);
+registerBoardNotes(api);
 registerTaskDetails(api);
 registerMarket(api);
+registerSecretary(api);
+registerNotifications(api);
 
 const LIST_LIMIT = 500;
 
@@ -570,14 +576,15 @@ api.get("/dashboard", async (c) => {
 api.get("/search", async (c) => {
   const ctx = c.get("ctx");
   const q = c.req.query("q")?.trim();
-  if (!q) return c.json({ tasks: [], projects: [], ideas: [], events: [] });
-  const [t, p, i, e] = await ctx.db.batch([
+  if (!q) return c.json({ tasks: [], projects: [], ideas: [], events: [], notes: [] });
+  const [t, p, i, e, n] = await ctx.db.batch([
     ctx.db.select().from(tasks).where(and(eq(tasks.workspaceId, ctx.workspaceId), matches(q, tasks.title, tasks.description))).limit(20),
     ctx.db.select().from(projects).where(and(eq(projects.workspaceId, ctx.workspaceId), matches(q, projects.title, projects.description))).limit(20),
     ctx.db.select().from(ideas).where(and(eq(ideas.workspaceId, ctx.workspaceId), matches(q, ideas.title, ideas.description))).limit(20),
     ctx.db.select().from(events).where(and(eq(events.workspaceId, ctx.workspaceId), matches(q, events.title, events.description))).limit(20),
+    ctx.db.select().from(boardNotes).where(and(eq(boardNotes.workspaceId, ctx.workspaceId), matches(q, boardNotes.title, boardNotes.body))).limit(20),
   ]);
-  return c.json({ tasks: t.map(serialize), projects: p.map(serialize), ideas: i.map(serialize), events: e.map(eventView) });
+  return c.json({ tasks: t.map(serialize), projects: p.map(serialize), ideas: i.map(serialize), events: e.map(eventView), notes: n.map(serialize) });
 });
 
 /** Valores anteriores só dos campos alterados, para a auditoria. */
