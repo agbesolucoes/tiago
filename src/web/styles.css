@@ -561,3 +561,26 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .secretary-recent-item .muted { display: none; }
   .bottom-nav a span { font-size: 0.64rem; }
 }
+
+/* ---------- Anotações (quadro Kanban com colunas livres) ---------- */
+.notes-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); overflow-x: auto; padding-bottom: 0.5rem; }
+.notes-col-head { gap: 0.3rem; }
+.notes-col-title { background: none; border: 0; padding: 0.1rem 0; font: inherit; font-weight: 650; color: var(--text); cursor: text; text-align: left; display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+.notes-col-rename { font: inherit; font-weight: 650; flex: 1; min-width: 0; padding: 0.2rem 0.4rem; border: 1px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--text); }
+.notes-col-actions { display: flex; gap: 0.1rem; flex-shrink: 0; }
+.notes-col-actions .icon-btn:disabled { opacity: 0.35; cursor: default; }
+.notes-add { justify-content: flex-start; border-style: dashed; }
+.note-card { border-left-width: 4px; }
+.note-card .kanban-open { display: flex; flex-direction: column; gap: 0.3rem; }
+.note-body { color: var(--muted); font-size: 0.86rem; white-space: pre-line; }
+.clamp-4 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.note-none { border-left-color: var(--border); }
+.note-yellow { border-left-color: #e0b100; }
+.note-green { border-left-color: #2f9e5b; }
+.note-blue { border-left-color: #2f74d0; }
+.note-pink { border-left-color: #d94f8c; }
+.note-purple { border-left-color: #8156d6; }
+.kanban-meta .chip { display: inline-flex; align-items: center; gap: 0.25rem; max-width: 100%; }
+@media (max-width: 760px) {
+  .notes-board { display: flex; }
+}

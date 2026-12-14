@@ -126,3 +126,40 @@ export interface MarketStudy {
   hasState: boolean;
   createdAt: string;
 }
+
+// ---------- Anotações ----------
+
+export type NoteColor = "none" | "yellow" | "green" | "blue" | "pink" | "purple";
+
+export const noteColorLabel: Record<NoteColor, string> = {
+  none: "Sem cor",
+  yellow: "Amarelo",
+  green: "Verde",
+  blue: "Azul",
+  pink: "Rosa",
+  purple: "Roxo",
+};
+
+export interface NoteColumn {
+  id: string;
+  title: string;
+  position: number;
+}
+
+export interface BoardNote {
+  id: string;
+  columnId: string;
+  title: string;
+  body: string | null;
+  color: NoteColor;
+  projectId: string | null;
+  eventId: string | null;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NoteBoard {
+  columns: NoteColumn[];
+  notes: BoardNote[];
+}

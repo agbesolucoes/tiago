@@ -6,13 +6,14 @@ import { TaskForm } from "../components/forms";
 import { Badge, Empty, ErrorNote, Loading, PageHeader } from "../components/ui";
 import { useApp, useResource } from "../state";
 import { formatDay, localDate, localTime } from "../time";
-import { ideaStatusLabel, projectStatusLabel, type CalendarEvent, type Idea, type Project, type Task, type TaskStatus } from "../types";
+import { ideaStatusLabel, projectStatusLabel, type BoardNote, type CalendarEvent, type Idea, type Project, type Task, type TaskStatus } from "../types";
 
 interface Results {
   tasks: Task[];
   projects: Project[];
   ideas: Idea[];
   events: CalendarEvent[];
+  notes?: BoardNote[];
 }
 
 export function SearchPage() {
@@ -21,7 +22,7 @@ export function SearchPage() {
   const q = params.get("q")?.trim() ?? "";
   const { data, error, reload } = useResource<Results>(q ? `/api/search${qs({ q })}` : null);
   const [editing, setEditing] = useState<Task | null>(null);
-  const total = data ? data.tasks.length + data.projects.length + data.ideas.length + data.events.length : 0;
+  const total = data ? data.tasks.length + data.projects.length + data.ideas.length + data.events.length + (data.notes?.length ?? 0) : 0;
 
   async function changeStatus(task: Task, status: TaskStatus) {
     try {
@@ -70,6 +71,18 @@ export function SearchPage() {
               <li key={i.id}>
                 <Link to={`/ideias?q=${encodeURIComponent(i.title)}`}>{i.title}</Link>
                 <Badge>{ideaStatusLabel[i.status]}</Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {data && !!data.notes?.length && (
+        <section className="search-section">
+          <h2>Anotações</h2>
+          <ul className="simple-list card">
+            {data.notes.map((n) => (
+              <li key={n.id}>
+                <Link to={`/anotacoes?q=${encodeURIComponent(n.title)}`}>{n.title}</Link>
               </li>
             ))}
           </ul>

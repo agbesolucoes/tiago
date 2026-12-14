@@ -594,3 +594,45 @@ export const appSecrets = sqliteTable("app_secrets", {
   value: text().notNull(),
   createdAt: now(),
 });
+
+// ---------- Anotações (quadro Kanban) ----------
+
+/** Coluna do quadro de anotações. A ordem segue `position` (número com casas decimais, para inserir entre duas). */
+export const noteColumns = sqliteTable(
+  "note_columns",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    position: real().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("note_columns_ws_idx").on(t.workspaceId, t.position)],
+);
+
+export const noteColors = ["none", "yellow", "green", "blue", "pink", "purple"] as const;
+
+/** Cartão de anotação: texto livre, opcionalmente ligado a um projeto ou a um compromisso (reunião). */
+export const boardNotes = sqliteTable(
+  "board_notes",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    columnId: text()
+      .notNull()
+      .references(() => noteColumns.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    body: text(),
+    color: text({ enum: noteColors }).notNull().default("none"),
+    projectId: text().references(() => projects.id, { onDelete: "set null" }),
+    eventId: text().references(() => events.id, { onDelete: "set null" }),
+    position: real().notNull().default(0),
+    createdBy: text().references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("board_notes_col_idx").on(t.workspaceId, t.columnId, t.position), index("board_notes_project_idx").on(t.projectId)],
+);

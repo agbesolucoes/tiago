@@ -78,6 +78,13 @@
       "when": 1791898362713,
       "tag": "0008_alertas",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797273301881,
+      "tag": "0011_anotacoes",
+      "breakpoints": true
     }
   ]
 }
