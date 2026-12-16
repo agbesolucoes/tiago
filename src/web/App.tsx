@@ -12,6 +12,7 @@ import { NotesPage } from "./pages/Notes";
 import { ProjectsPage } from "./pages/Projects";
 import { SearchPage } from "./pages/Search";
 import { SecretaryPage } from "./pages/Secretary";
+import { SeoPage } from "./pages/Seo";
 import { SettingsPage } from "./pages/Settings";
 import { TasksPage } from "./pages/Tasks";
 import { AppProvider, useApp } from "./state";
@@ -26,6 +27,7 @@ const nav = [
   { to: "/agenda", label: "Agenda", icon: "calendar" },
   { to: "/mercado", label: "Mercado", icon: "map" },
   { to: "/secretaria", label: "Secretária", icon: "notes" },
+  { to: "/seo", label: "SEO", icon: "globe" },
 ];
 
 export function App() {
@@ -61,6 +63,7 @@ export function App() {
             <Route path="agenda" element={<AgendaPage />} />
             <Route path="mercado" element={<MarketPage />} />
             <Route path="secretaria" element={<SecretaryPage />} />
+            <Route path="seo" element={<SeoPage />} />
             <Route path="busca" element={<SearchPage />} />
             <Route path="configuracoes" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

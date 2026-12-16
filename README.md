@@ -105,6 +105,14 @@ A tela **Secretária** (`/secretaria`) recebe a ata de uma reunião (texto colad
 - **Ata:** a secretária também escreve a ata (participantes, assuntos, decisões, encaminhamentos) e lista as decisões. Na revisão a ata é editável e pode ser copiada ou baixada; escolhendo a reunião da agenda, a confirmação guarda ata e decisões no Registro da reunião (sem apagar o que já estava lá) e liga as tarefas a ela. Toda tarefa sai com prazo: o da ata ou um sugerido, avisado nos pontos de atenção.
 - **Personalizar:** dono e admins escrevem instruções próprias (estilo, regras da casa) em "Personalizar a secretária"; elas vão junto em cada análise.
 
+## Avaliador de SEO
+
+A tela **SEO** (`/seo`) recebe o link de um site e gera uma auditoria em duas camadas. As auditorias ficam no histórico e podem ser baixadas em Markdown ou impressas/salvas em PDF.
+
+- **Relatório automático (grátis, sempre):** o servidor coleta dados reais (página inicial e até 7 internas: title, description, H1–H3, canonical, alt, formatos de imagem, scripts de terceiros, JSON-LD, GA4/GTM/Meta Pixel, WhatsApp, formulários; cabeçalhos, redirecionamentos, variações http/www, robots.txt, sitemap, até 60 links internos, possíveis órfãs, soft 404 e PageSpeed no celular e no computador) e `src/integrations/seo-auto.ts` aplica regras fixas: nota 0–100 com os pesos do prompt (autoridade fica "não verificável"), problemas por prioridade, matriz e plano de ação. Não usa IA nem custa nada.
+- **Completar com IA (opcional, pago):** `POST /api/seo/audits/:id/ai` manda a coleta ao Claude com o prompt do analista (`src/integrations/seo-prompt.ts`), pesquisa na web e leitura de páginas, e guarda o relatório completo em `ai_report` (o automático continua disponível). Padrão `claude-haiku-5-5` (centavos por auditoria); `SEO_MODEL` troca (ex.: `claude-opus-5-5`, mais profundo e caro). Precisa de `ANTHROPIC_API_KEY` e de crédito na conta da Anthropic.
+- `PAGESPEED_API_KEY` (opcional, gratuita) evita o limite diário do PageSpeed sem chave.
+
 ## Monitoramento e backups
 
 - **Logs:** cada requisição gera uma linha JSON com `requestId` (também no cabeçalho `x-request-id`), método, rota, status e duração; `observability` está ligado no `wrangler.jsonc`. Erros 500, falhas do sync, do backup e de envio no Telegram vão também para `app_errors` (30 dias).

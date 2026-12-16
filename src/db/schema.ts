@@ -636,3 +636,45 @@ export const boardNotes = sqliteTable(
   },
   (t) => [index("board_notes_col_idx").on(t.workspaceId, t.columnId, t.position), index("board_notes_project_idx").on(t.projectId)],
 );
+
+export const seoAuditStatuses = ["collecting", "analyzing", "ready", "failed"] as const;
+export const seoAiStatuses = ["analyzing", "ready", "failed"] as const;
+
+/** Notas por critério da auditoria de SEO (pesos do prompt: técnico 20, on-page 15...). */
+export interface SeoScore {
+  total: number | null;
+  classification: string | null;
+  company: string | null;
+  categories: { name: string; score: number | null; max: number; justification: string }[];
+  coverage: string | null;
+}
+
+/** Auditoria de SEO de um site: coleta feita pelo servidor + relatório escrito pelo Claude. */
+export const seoAudits = sqliteTable(
+  "seo_audits",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text().references(() => users.id, { onDelete: "set null" }),
+    url: text().notNull(),
+    /** Domínio ou nome da empresa, para a lista. */
+    title: text(),
+    status: text({ enum: seoAuditStatuses }).notNull().default("collecting"),
+    /** Dados coletados direto do site (HTML, robots, sitemap, PageSpeed), em JSON. */
+    evidence: text({ mode: "json" }).$type<Record<string, unknown>>(),
+    /** Relatório final em Markdown. */
+    report: text(),
+    score: real(),
+    scores: text({ mode: "json" }).$type<SeoScore>(),
+    error: text(),
+    /** Relatório completo pela IA, pedido à parte (o automático, em report, é grátis). */
+    aiStatus: text({ enum: ["analyzing", "ready", "failed"] }),
+    aiReport: text(),
+    aiScores: text({ mode: "json" }).$type<SeoScore>(),
+    aiError: text(),
+    ...timestamps,
+  },
+  (t) => [index("seo_audits_ws_idx").on(t.workspaceId, t.createdAt)],
+);
