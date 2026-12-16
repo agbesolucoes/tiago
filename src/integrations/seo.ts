@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { seoAudits, type SeoScore } from "../db/schema";
 import type { Env } from "../env";
+import { anthropicKey, describeKey } from "../lib/anthropic-key";
 import { recordError } from "../lib/log";
 import { RUNTIME_RULES, SEO_PROMPT } from "./seo-prompt";
 
@@ -19,7 +20,7 @@ const EXTRA_PAGES = 7;
 const MAX_LINK_CHECKS = 60;
 
 export function seoEnabled(env: Env) {
-  return !!env.ANTHROPIC_API_KEY;
+  return !!anthropicKey(env);
 }
 
 /** Trocado nos testes: todo acesso à internet da coleta passa por aqui. */
@@ -651,7 +652,7 @@ export interface AuditOutput {
 export const seoAi: { impl: (env: Env, url: string, evidence: Evidence, today: string) => Promise<AuditOutput> } = { impl: callClaude };
 
 async function callClaude(env: Env, url: string, evidence: Evidence, today: string): Promise<AuditOutput> {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 30 * 60_000 });
+  const client = new Anthropic({ apiKey: anthropicKey(env), timeout: 30 * 60_000 });
   const tools: Anthropic.Beta.BetaToolUnion[] = [
     { type: "web_search_20260318", name: "web_search", max_uses: 25, user_location: { type: "approximate", country: "BR", timezone: "America/Sao_Paulo" } },
     { type: "web_fetch_20260318", name: "web_fetch", max_uses: 15, max_content_tokens: 15_000 },
@@ -692,7 +693,7 @@ async function callClaude(env: Env, url: string, evidence: Evidence, today: stri
     throw new SeoError("a pesquisa não terminou a tempo; tente de novo");
   } catch (e) {
     if (e instanceof SeoError) throw e;
-    if (e instanceof Anthropic.AuthenticationError) throw new SeoError("a chave da API do Claude (ANTHROPIC_API_KEY) foi recusada");
+    if (e instanceof Anthropic.AuthenticationError) throw new SeoError(`a Anthropic recusou a chave ANTHROPIC_API_KEY (${describeKey(env)}): confira se ela foi copiada inteira, se não foi apagada em console.anthropic.com e reimplante`);
     if (e instanceof Anthropic.RateLimitError) throw new SeoError("limite de uso da API do Claude atingido; tente daqui a pouco");
     if (e instanceof Anthropic.BadRequestError) throw new SeoError(`a API do Claude recusou o pedido: ${e.message}`);
     if (e instanceof Anthropic.APIError) throw new SeoError(`a API do Claude falhou (${e.status ?? "sem conexão"}); tente de novo`);

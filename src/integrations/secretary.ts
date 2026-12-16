@@ -12,6 +12,7 @@ import { events, meetingNotes, memberships, priorities, projects, secretaryDraft
 import type { Env } from "../env";
 import { newId } from "../lib/crypto";
 import { DocxError, docxToText } from "../lib/docx";
+import { anthropicKey, describeKey } from "../lib/anthropic-key";
 import { recordError } from "../lib/log";
 import { formatLocal, parseDateTime } from "../lib/time";
 
@@ -22,7 +23,7 @@ const MAX_TASKS = 100;
 const MAX_PROJECTS = 20;
 
 export function secretaryEnabled(env: Env) {
-  return !!env.ANTHROPIC_API_KEY;
+  return !!anthropicKey(env);
 }
 
 // ---------- Formato da resposta ----------
@@ -110,7 +111,7 @@ export const secretaryAi: { impl: (env: Env, input: SecretaryInput, context: Sec
 export class SecretaryError extends Error {}
 
 async function callClaude(env: Env, input: SecretaryInput, context: SecretaryContext): Promise<ProposalOutput> {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const client = new Anthropic({ apiKey: anthropicKey(env) });
   const system = context.instructions?.trim()
     ? `${BASE_INSTRUCTIONS}\n\nInstruções do dono da Central (siga quando não contrariarem as regras acima):\n${context.instructions.trim()}`
     : BASE_INSTRUCTIONS;
@@ -146,7 +147,7 @@ async function callClaude(env: Env, input: SecretaryInput, context: SecretaryCon
     return response.parsed_output;
   } catch (e) {
     if (e instanceof SecretaryError) throw e;
-    if (e instanceof Anthropic.AuthenticationError) throw new SecretaryError("a chave da API do Claude (ANTHROPIC_API_KEY) foi recusada");
+    if (e instanceof Anthropic.AuthenticationError) throw new SecretaryError(`a Anthropic recusou a chave ANTHROPIC_API_KEY (${describeKey(env)}): confira se ela foi copiada inteira, se não foi apagada em console.anthropic.com e reimplante`);
     if (e instanceof Anthropic.RateLimitError) throw new SecretaryError("limite de uso da API do Claude atingido; tente daqui a pouco");
     if (e instanceof Anthropic.BadRequestError) throw new SecretaryError(`a API do Claude recusou o pedido: ${e.message}`);
     if (e instanceof Anthropic.APIError) throw new SecretaryError(`a API do Claude falhou (${e.status ?? "sem conexão"}); tente de novo`);
