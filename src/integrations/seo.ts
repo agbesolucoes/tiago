@@ -8,9 +8,11 @@ import { seoAudits, type SeoScore } from "../db/schema";
 import type { Env } from "../env";
 import { anthropicKey, describeKey } from "../lib/anthropic-key";
 import { recordError } from "../lib/log";
+import { buildAutoReport } from "./seo-auto";
 import { RUNTIME_RULES, SEO_PROMPT } from "./seo-prompt";
 
-export const DEFAULT_SEO_MODEL = "claude-opus-5-5";
+/** Modelo barato por padrão: o relatório com IA custa centavos. SEO_MODEL troca (ex.: claude-opus-5-5). */
+export const DEFAULT_SEO_MODEL = "claude-haiku-5-5";
 /** Uma auditoria parada há mais que isso (servidor reiniciado no meio) aparece como falha. */
 export const AUDIT_TIMEOUT = 45 * 60_000;
 
@@ -598,7 +600,10 @@ export async function collectEvidence(env: Env, url: string) {
     const norm = c.replace(/\/$/, "");
     if (![...picked].some((p) => p.replace(/\/$/, "") === norm)) picked.add(c);
   }
-  const others = await pool([...picked].slice(1), 4, async (u) => analyzeHtml(await fetchPage(u)));
+  const fetched = await pool([...picked].slice(1), 4, async (u) => analyzeHtml(await fetchPage(u)));
+  // Links diferentes que redirecionam para a mesma página contam uma vez só.
+  const seenUrls = new Set([homeFacts.url]);
+  const others = fetched.filter((p) => !seenUrls.has(p.url) && (seenUrls.add(p.url), true));
   const pages = [homeFacts, ...others];
 
   // Links internos quebrados ou redirecionados.
@@ -609,9 +614,11 @@ export async function collectEvidence(env: Env, url: string) {
     verificados: checked.length,
     // Páginas lidas que responderam com erro também contam como links quebrados.
     quebrados: [
-      ...others.filter((p) => p.status >= 400 || p.status === 0).map((p) => ({ url: p.url, status: p.status, ...(p.error && { error: p.error }) })),
-      ...checked.filter((c) => c.status >= 400 || c.status === 0),
+      ...others.filter((p) => p.status >= 400).map((p) => ({ url: p.url, status: p.status, ...(p.error && { error: p.error }) })),
+      ...checked.filter((c) => c.status >= 400),
     ].slice(0, 20),
+    // Sem resposta (tempo esgotado, bloqueio do servidor): não dá para afirmar que estão quebrados.
+    semResposta: checked.filter((c) => c.status === 0).slice(0, 10),
     redirecionados: checked.filter((c) => c.status >= 300 && c.status < 400).slice(0, 15),
   };
 
@@ -654,8 +661,8 @@ export const seoAi: { impl: (env: Env, url: string, evidence: Evidence, today: s
 async function callClaude(env: Env, url: string, evidence: Evidence, today: string): Promise<AuditOutput> {
   const client = new Anthropic({ apiKey: anthropicKey(env), timeout: 30 * 60_000 });
   const tools: Anthropic.Beta.BetaToolUnion[] = [
-    { type: "web_search_20260318", name: "web_search", max_uses: 25, user_location: { type: "approximate", country: "BR", timezone: "America/Sao_Paulo" } },
-    { type: "web_fetch_20260318", name: "web_fetch", max_uses: 15, max_content_tokens: 15_000 },
+    { type: "web_search_20260318", name: "web_search", max_uses: 12, user_location: { type: "approximate", country: "BR", timezone: "America/Sao_Paulo" } },
+    { type: "web_fetch_20260318", name: "web_fetch", max_uses: 8, max_content_tokens: 15_000 },
   ];
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     {
@@ -663,16 +670,17 @@ async function callClaude(env: Env, url: string, evidence: Evidence, today: stri
       content: `Hoje é ${today}. Faça a auditoria completa deste site: ${url}\n\nDados coletados agora pelo servidor da Central (JSON):\n<coleta>\n${JSON.stringify(evidence)}\n</coleta>`,
     },
   ];
+  const model = env.SEO_MODEL?.trim() || DEFAULT_SEO_MODEL;
   const texts: string[] = [];
   let container: string | undefined;
   try {
     for (let turn = 0; turn < 8; turn++) {
       const response = await client.beta.messages
         .stream({
-          model: env.SEO_MODEL || DEFAULT_SEO_MODEL,
+          model,
           max_tokens: 64_000,
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
+          // O Haiku não tem troca automática de modelo em caso de recusa; os outros têm.
+          ...(!model.includes("haiku") && { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
           system: `${SEO_PROMPT}\n\n${RUNTIME_RULES}`,
           messages,
           tools,
@@ -695,6 +703,7 @@ async function callClaude(env: Env, url: string, evidence: Evidence, today: stri
     if (e instanceof SeoError) throw e;
     if (e instanceof Anthropic.AuthenticationError) throw new SeoError(`a Anthropic recusou a chave ANTHROPIC_API_KEY (${describeKey(env)}): confira se ela foi copiada inteira, se não foi apagada em console.anthropic.com e reimplante`);
     if (e instanceof Anthropic.RateLimitError) throw new SeoError("limite de uso da API do Claude atingido; tente daqui a pouco");
+    if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message)) throw new SeoError("a conta da Anthropic está sem crédito; compre créditos em console.anthropic.com → Plans & Billing e tente de novo");
     if (e instanceof Anthropic.BadRequestError) throw new SeoError(`a API do Claude recusou o pedido: ${e.message}`);
     if (e instanceof Anthropic.APIError) throw new SeoError(`a API do Claude falhou (${e.status ?? "sem conexão"}); tente de novo`);
     throw e;
@@ -742,31 +751,34 @@ function today(tz = "America/Sao_Paulo") {
   return new Intl.DateTimeFormat("pt-BR", { timeZone: tz, dateStyle: "full" }).format(new Date());
 }
 
-/** Coleta, analisa e grava o resultado (ready ou failed). Nunca lança. */
+/** Coleta os dados (se ainda não tem) e grava o relatório automático grátis. Nunca lança. */
 export async function runAudit(deps: { db: Db; env: Env }, auditId: string) {
   const { db, env } = deps;
   const audit = await db.query.seoAudits.findFirst({ where: eq(seoAudits.id, auditId) });
   if (!audit) return;
   const set = (values: Partial<typeof seoAudits.$inferInsert>) => db.update(seoAudits).set({ ...values, updatedAt: Date.now() }).where(eq(seoAudits.id, auditId));
   try {
-    let evidence = audit.evidence as Evidence | null;
-    if (!evidence) {
-      evidence = await collectEvidence(env, audit.url);
-      const ogName = evidence.paginaInicial.openGraph["og:site_name"];
-      await set({ evidence, status: "analyzing", title: ogName ?? new URL(evidence.urlFinal).hostname.replace(/^www\./, "") });
-    } else await set({ status: "analyzing" });
-    const out = await seoAi.impl(env, audit.url, evidence, today());
-    if (!out.report.trim()) throw new SeoError("a resposta veio vazia; tente de novo");
-    await set({
-      status: "ready",
-      report: out.report,
-      scores: out.scores,
-      score: out.scores?.total ?? null,
-      error: null,
-      ...(out.scores?.company && { title: out.scores.company }),
-    });
+    const evidence = (audit.evidence as Evidence | null) ?? (await collectEvidence(env, audit.url));
+    const auto = buildAutoReport(evidence);
+    await set({ evidence, status: "ready", report: auto.report, scores: auto.scores, score: auto.scores.total, error: null, title: audit.aiScores?.company ?? auto.scores.company ?? audit.title });
   } catch (e) {
     if (!(e instanceof SeoError)) await recordError(db, "seo", e);
     await set({ status: "failed", error: e instanceof SeoError ? e.message : "a auditoria falhou; tente de novo" });
+  }
+}
+
+/** Relatório completo pela IA, a partir da coleta já feita. Nunca lança. */
+export async function runAiAnalysis(deps: { db: Db; env: Env }, auditId: string) {
+  const { db, env } = deps;
+  const audit = await db.query.seoAudits.findFirst({ where: eq(seoAudits.id, auditId) });
+  if (!audit?.evidence) return;
+  const set = (values: Partial<typeof seoAudits.$inferInsert>) => db.update(seoAudits).set({ ...values, updatedAt: Date.now() }).where(eq(seoAudits.id, auditId));
+  try {
+    const out = await seoAi.impl(env, audit.url, audit.evidence as Evidence, today());
+    if (!out.report.trim()) throw new SeoError("a resposta veio vazia; tente de novo");
+    await set({ aiStatus: "ready", aiReport: out.report, aiScores: out.scores, aiError: null, ...(out.scores?.company && { title: out.scores.company }) });
+  } catch (e) {
+    if (!(e instanceof SeoError)) await recordError(db, "seo ia", e);
+    await set({ aiStatus: "failed", aiError: e instanceof SeoError ? e.message : "a análise com IA falhou; tente de novo" });
   }
 }

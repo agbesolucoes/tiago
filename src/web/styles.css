@@ -648,3 +648,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .markdown-table { overflow: visible; }
   .markdown h3 { break-after: avoid; }
 }
+.seo-ai-offer { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 0.9rem 1rem; border-radius: var(--radius); background: var(--accent-soft); }
+.seo-ai-offer p { margin: 0.25rem 0 0; }
+.seo-ai .loading { justify-content: flex-start; padding: 0.5rem 0; }
+@media (max-width: 760px) { .seo-ai-offer { flex-direction: column; align-items: stretch; } }

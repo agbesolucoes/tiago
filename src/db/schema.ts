@@ -638,6 +638,7 @@ export const boardNotes = sqliteTable(
 );
 
 export const seoAuditStatuses = ["collecting", "analyzing", "ready", "failed"] as const;
+export const seoAiStatuses = ["analyzing", "ready", "failed"] as const;
 
 /** Notas por critério da auditoria de SEO (pesos do prompt: técnico 20, on-page 15...). */
 export interface SeoScore {
@@ -668,6 +669,11 @@ export const seoAudits = sqliteTable(
     score: real(),
     scores: text({ mode: "json" }).$type<SeoScore>(),
     error: text(),
+    /** Relatório completo pela IA, pedido à parte (o automático, em report, é grátis). */
+    aiStatus: text({ enum: ["analyzing", "ready", "failed"] }),
+    aiReport: text(),
+    aiScores: text({ mode: "json" }).$type<SeoScore>(),
+    aiError: text(),
     ...timestamps,
   },
   (t) => [index("seo_audits_ws_idx").on(t.workspaceId, t.createdAt)],

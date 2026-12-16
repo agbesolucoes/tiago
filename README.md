@@ -107,11 +107,11 @@ A tela **Secretária** (`/secretaria`) recebe a ata de uma reunião (texto colad
 
 ## Avaliador de SEO
 
-A tela **SEO** (`/seo`) recebe o link de um site e entrega uma auditoria completa (SEO técnico, performance, on-page, palavras-chave, concorrentes, SEO local, autoridade, UX, conversões, GEO/AEO, matriz de problemas e plano de 90 dias), seguindo o prompt do analista em `src/integrations/seo-prompt.ts`. As auditorias ficam no histórico, com nota de 0 a 100 por critério, e podem ser baixadas em Markdown ou impressas/salvas em PDF.
+A tela **SEO** (`/seo`) recebe o link de um site e gera uma auditoria em duas camadas. As auditorias ficam no histórico e podem ser baixadas em Markdown ou impressas/salvas em PDF.
 
-- **Ligar:** a mesma `ANTHROPIC_API_KEY` da Secretária. `SEO_MODEL` troca o modelo (padrão em `src/integrations/seo.ts`). `PAGESPEED_API_KEY` (opcional, gratuita) evita o limite diário do PageSpeed sem chave.
-- **Como roda:** `POST /api/seo/audits` grava a auditoria (`seo_audits`) e segue em segundo plano. Primeiro o servidor coleta dados reais (status `collecting`): página inicial e até 7 páginas internas (title, description, H1–H3, canonical, imagens sem alt, formatos, scripts de terceiros, JSON-LD, rastreadores como GA4/GTM/Meta Pixel, WhatsApp, formulários), cabeçalhos HTTP, cadeia de redirecionamentos, variações http/www, robots.txt, sitemap, até 60 links internos verificados, URLs do sitemap sem link (candidatas a órfãs) e PageSpeed Insights no celular e no computador. Depois (`analyzing`) o Claude recebe essa coleta, pesquisa na web (concorrentes, presença no Google, Perfil da Empresa, avaliações) e escreve o relatório, terminando com as notas em JSON para o painel. Costuma levar de 5 a 15 minutos e custa alguns dólares por auditoria na API.
-- **Repetir:** se a análise falhar, "Tentar de novo" reaproveita a coleta já feita.
+- **Relatório automático (grátis, sempre):** o servidor coleta dados reais (página inicial e até 7 internas: title, description, H1–H3, canonical, alt, formatos de imagem, scripts de terceiros, JSON-LD, GA4/GTM/Meta Pixel, WhatsApp, formulários; cabeçalhos, redirecionamentos, variações http/www, robots.txt, sitemap, até 60 links internos, possíveis órfãs, soft 404 e PageSpeed no celular e no computador) e `src/integrations/seo-auto.ts` aplica regras fixas: nota 0–100 com os pesos do prompt (autoridade fica "não verificável"), problemas por prioridade, matriz e plano de ação. Não usa IA nem custa nada.
+- **Completar com IA (opcional, pago):** `POST /api/seo/audits/:id/ai` manda a coleta ao Claude com o prompt do analista (`src/integrations/seo-prompt.ts`), pesquisa na web e leitura de páginas, e guarda o relatório completo em `ai_report` (o automático continua disponível). Padrão `claude-haiku-5-5` (centavos por auditoria); `SEO_MODEL` troca (ex.: `claude-opus-5-5`, mais profundo e caro). Precisa de `ANTHROPIC_API_KEY` e de crédito na conta da Anthropic.
+- `PAGESPEED_API_KEY` (opcional, gratuita) evita o limite diário do PageSpeed sem chave.
 
 ## Monitoramento e backups
 

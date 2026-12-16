@@ -74,7 +74,7 @@ afterEach(() => {
 async function waitAudit(u: TestUser, id: string) {
   for (let i = 0; i < 100; i++) {
     const a = await json(await call(u, "GET", `/api/seo/audits/${id}`));
-    if (a.status !== "collecting" && a.status !== "analyzing") return a;
+    if (a.status !== "collecting" && a.status !== "analyzing" && a.aiStatus !== "analyzing") return a;
     await new Promise((r) => setTimeout(r, 20));
   }
   throw new Error("auditoria não terminou");
@@ -115,7 +115,7 @@ describe("avaliador de SEO", () => {
     expect(sem.report).toBe("## Relatório\nsem notas");
   });
 
-  it("coleta o site, gera o relatório e guarda no histórico", async () => {
+  it("coleta o site e gera o relatório automático grátis, sem chamar a IA", async () => {
     const u = await makeUser();
     const res = await call(u, "POST", "/api/seo/audits", { url: "exemplo.com.br" });
     expect(res.status).toBe(202);
@@ -123,52 +123,74 @@ describe("avaliador de SEO", () => {
     expect(created.url).toBe("https://exemplo.com.br/");
     const a = await waitAudit(u, created.id);
     expect(a.status).toBe("ready");
+    expect(seenEvidence).toBeNull();
+    expect(a.aiStatus).toBeNull();
     expect(a.title).toBe("Clínica Exemplo");
-    expect(a.score).toBe(58);
-    expect(a.report.startsWith("## 1. Identificação da empresa")).toBe(true);
-    expect(a.report).not.toContain("```json");
-    expect(a.scores.categories[1]).toMatchObject({ name: "SEO local", score: null, max: 10 });
+    expect(a.score).toBeGreaterThan(0);
+    expect(a.score).toBeLessThan(100);
+    expect(a.scores.categories).toHaveLength(9);
+    expect(a.scores.categories.find((c: any) => c.name === "Autoridade digital").score).toBeNull();
+    expect(a.report).toContain("## 1. Identificação da empresa");
+    expect(a.report).toContain("/quebrado"); // link quebrado aparece
+    expect(a.report).toContain("Desempenho ruim no celular"); // PageSpeed 42 vira problema
+    expect(a.report).toMatch(/Imagens sem texto alternativo/);
 
-    const ev = seenEvidence!;
+    const ev = a.evidence;
     expect(ev.urlFinal).toBe("https://www.exemplo.com.br/");
     expect(ev.paginaInicial.redirects).toEqual([{ url: "https://exemplo.com.br/", status: 301, location: "https://www.exemplo.com.br/" }]);
     expect(ev.robots.sitemaps).toEqual(["https://www.exemplo.com.br/sitemap.xml"]);
     expect(ev.sitemap.totalUrls).toBe(3);
-    expect(ev.outrasPaginas.map((p) => p.url)).toEqual(expect.arrayContaining(["https://www.exemplo.com.br/servicos", "https://www.exemplo.com.br/contato"]));
-    expect(ev.links.quebrados.map((l) => l.url)).toContain("https://www.exemplo.com.br/quebrado");
+    expect(ev.links.quebrados.map((l: any) => l.url)).toContain("https://www.exemplo.com.br/quebrado");
     expect(ev.candidatasAOrfas).toContain("https://www.exemplo.com.br/esquecida");
-    expect((ev.pageSpeed.mobile as any).notas.performance).toBe(42);
+    expect(ev.pageSpeed.mobile.notas.performance).toBe(42);
+
+    // Completar com IA.
+    const ai = await call(u, "POST", `/api/seo/audits/${created.id}/ai`, {});
+    expect(ai.status).toBe(202);
+    expect((await json(ai)).aiStatus).toBe("analyzing");
+    const done = await waitAudit(u, created.id);
+    expect(done.aiStatus).toBe("ready");
+    expect(seenEvidence!.urlFinal).toBe("https://www.exemplo.com.br/");
+    expect(done.aiReport.startsWith("## 1. Identificação da empresa")).toBe(true);
+    expect(done.aiReport).not.toContain("```json");
+    expect(done.aiScore).toBe(58);
+    expect(done.aiScores.categories[1]).toMatchObject({ name: "SEO local", score: null, max: 10 });
+    expect(done.report).toBe(a.report); // o automático continua guardado
 
     const list = await json(await call(u, "GET", "/api/seo"));
     expect(list.enabled).toBe(true);
     expect(list.audits).toHaveLength(1);
-    expect(list.audits[0]).toMatchObject({ id: created.id, score: 58, classification: "Insatisfatório" });
+    expect(list.audits[0]).toMatchObject({ id: created.id, aiScore: 58, aiClassification: "Insatisfatório", aiStatus: "ready" });
     expect(list.audits[0].report).toBeUndefined();
 
     // Outro workspace não enxerga a auditoria.
     const other = await makeUser();
     expect((await call(other, "GET", `/api/seo/audits/${created.id}`)).status).toBe(404);
+    expect((await call(other, "POST", `/api/seo/audits/${created.id}/ai`, {})).status).toBe(404);
     expect((await json(await call(other, "GET", "/api/seo"))).audits).toHaveLength(0);
 
     expect((await call(u, "DELETE", `/api/seo/audits/${created.id}`)).status).toBe(204);
     expect((await json(await call(u, "GET", "/api/seo"))).audits).toHaveLength(0);
   });
 
-  it("falha com mensagem clara e permite tentar de novo só a análise", async () => {
+  it("falha da IA não apaga o relatório automático e pode ser repetida sem nova coleta", async () => {
     const u = await makeUser();
     let calls = 0;
     seoAi.impl = async () => {
       calls++;
-      if (calls === 1) throw new (await import("../src/integrations/seo")).SeoError("limite de uso da API do Claude atingido; tente daqui a pouco");
+      if (calls === 1) throw new (await import("../src/integrations/seo")).SeoError("a conta da Anthropic está sem crédito");
       return { report: "## Relatório\nOk", scores: null };
     };
     const created = await json(await call(u, "POST", "/api/seo/audits", { url: "https://www.exemplo.com.br" }));
-    const failed = await waitAudit(u, created.id);
-    expect(failed).toMatchObject({ status: "failed", error: "limite de uso da API do Claude atingido; tente daqui a pouco" });
+    await waitAudit(u, created.id);
     const before = requested.length;
-    expect((await call(u, "POST", `/api/seo/audits/${created.id}/retry`, {})).status).toBe(202);
+    await call(u, "POST", `/api/seo/audits/${created.id}/ai`, {});
+    const failed = await waitAudit(u, created.id);
+    expect(failed).toMatchObject({ status: "ready", aiStatus: "failed", aiError: "a conta da Anthropic está sem crédito" });
+    expect(failed.report).toContain("## 1.");
+    expect((await call(u, "POST", `/api/seo/audits/${created.id}/ai`, {})).status).toBe(202);
     const done = await waitAudit(u, created.id);
-    expect(done).toMatchObject({ status: "ready", report: "## Relatório\nOk" });
+    expect(done).toMatchObject({ aiStatus: "ready", aiReport: "## Relatório\nOk" });
     expect(requested.length).toBe(before); // a coleta não foi refeita
   });
 
