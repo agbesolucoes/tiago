@@ -33,6 +33,7 @@ Em **Variáveis de ambiente** do app:
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_USERNAME` | do bot, veja [configurar-telegram.md](configurar-telegram.md). Opcionais. |
 | `ANTHROPIC_API_KEY` | chave da API do Claude, criada em console.anthropic.com → API Keys. Liga a Secretária (ata → tarefas). Opcional; cada análise de ata é cobrada pela Anthropic. |
 | `ASSEMBLYAI_API_KEY` | chave da AssemblyAI (assemblyai.com → Dashboard → API Keys). Liga a transcrição de gravações de reunião na Secretária. Opcional; cobrada por hora de áudio (a conta nova traz horas grátis). |
+| `PAGESPEED_API_KEY` | chave do Google PageSpeed Insights (Google Cloud → APIs e serviços → ativar "PageSpeed Insights API" → Credenciais → Criar chave de API). Usada pelo Avaliador de SEO para medir velocidade e Core Web Vitals. Opcional, gratuita; sem ela o Google costuma recusar por limite diário. |
 | `GOOGLE_PICKER_API_KEY`, `GOOGLE_PROJECT_NUMBER` | seletor de arquivos do Drive. Opcionais. |
 
 Opcionais do servidor Node:

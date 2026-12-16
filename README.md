@@ -105,6 +105,14 @@ A tela **Secretária** (`/secretaria`) recebe a ata de uma reunião (texto colad
 - **Ata:** a secretária também escreve a ata (participantes, assuntos, decisões, encaminhamentos) e lista as decisões. Na revisão a ata é editável e pode ser copiada ou baixada; escolhendo a reunião da agenda, a confirmação guarda ata e decisões no Registro da reunião (sem apagar o que já estava lá) e liga as tarefas a ela. Toda tarefa sai com prazo: o da ata ou um sugerido, avisado nos pontos de atenção.
 - **Personalizar:** dono e admins escrevem instruções próprias (estilo, regras da casa) em "Personalizar a secretária"; elas vão junto em cada análise.
 
+## Avaliador de SEO
+
+A tela **SEO** (`/seo`) recebe o link de um site e entrega uma auditoria completa (SEO técnico, performance, on-page, palavras-chave, concorrentes, SEO local, autoridade, UX, conversões, GEO/AEO, matriz de problemas e plano de 90 dias), seguindo o prompt do analista em `src/integrations/seo-prompt.ts`. As auditorias ficam no histórico, com nota de 0 a 100 por critério, e podem ser baixadas em Markdown ou impressas/salvas em PDF.
+
+- **Ligar:** a mesma `ANTHROPIC_API_KEY` da Secretária. `SEO_MODEL` troca o modelo (padrão em `src/integrations/seo.ts`). `PAGESPEED_API_KEY` (opcional, gratuita) evita o limite diário do PageSpeed sem chave.
+- **Como roda:** `POST /api/seo/audits` grava a auditoria (`seo_audits`) e segue em segundo plano. Primeiro o servidor coleta dados reais (status `collecting`): página inicial e até 7 páginas internas (title, description, H1–H3, canonical, imagens sem alt, formatos, scripts de terceiros, JSON-LD, rastreadores como GA4/GTM/Meta Pixel, WhatsApp, formulários), cabeçalhos HTTP, cadeia de redirecionamentos, variações http/www, robots.txt, sitemap, até 60 links internos verificados, URLs do sitemap sem link (candidatas a órfãs) e PageSpeed Insights no celular e no computador. Depois (`analyzing`) o Claude recebe essa coleta, pesquisa na web (concorrentes, presença no Google, Perfil da Empresa, avaliações) e escreve o relatório, terminando com as notas em JSON para o painel. Costuma levar de 5 a 15 minutos e custa alguns dólares por auditoria na API.
+- **Repetir:** se a análise falhar, "Tentar de novo" reaproveita a coleta já feita.
+
 ## Monitoramento e backups
 
 - **Logs:** cada requisição gera uma linha JSON com `requestId` (também no cabeçalho `x-request-id`), método, rota, status e duração; `observability` está ligado no `wrangler.jsonc`. Erros 500, falhas do sync, do backup e de envio no Telegram vão também para `app_errors` (30 dias).

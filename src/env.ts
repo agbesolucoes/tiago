@@ -24,6 +24,10 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   /** Modelo da secretária; o padrão está em src/integrations/secretary.ts. */
   SECRETARY_MODEL?: string;
+  /** Modelo do avaliador de SEO; o padrão está em src/integrations/seo.ts. */
+  SEO_MODEL?: string;
+  /** Chave do Google PageSpeed Insights. Opcional: sem ela a API funciona com limite diário menor. */
+  PAGESPEED_API_KEY?: string;
   /** Chave da AssemblyAI, que transcreve as gravações de reunião para a secretária. Sem ela, só texto e arquivos. */
   ASSEMBLYAI_API_KEY?: string;
   /** "true" libera /auth/dev-login em localhost, para desenvolver sem Google. Nunca em produção. */

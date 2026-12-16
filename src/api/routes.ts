@@ -25,6 +25,7 @@ import { registerBoardNotes } from "./board-notes";
 import { registerMarket } from "./market";
 import { registerNotes } from "./notes";
 import { registerSecretary } from "./secretary";
+import { registerSeo } from "./seo";
 import { registerNotifications } from "./notifications";
 import { registerTaskDetails } from "./task-details";
 import * as s from "./schemas";
@@ -36,6 +37,7 @@ registerBoardNotes(api);
 registerTaskDetails(api);
 registerMarket(api);
 registerSecretary(api);
+registerSeo(api);
 registerNotifications(api);
 
 const LIST_LIMIT = 500;
