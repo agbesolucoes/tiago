@@ -714,6 +714,8 @@ const controlMetrics = {
   enrollAnnual: integer(),
   enrollRecurring: integer(),
   enrollMonthly: integer(),
+  /** Matrículas + rematrículas do mês segundo o Pacto (sem separar por tipo de plano). */
+  enrollPacto: integer(),
   cancellations: integer(),
   plansRevenue: real(),
   totalpassVisits: integer(),

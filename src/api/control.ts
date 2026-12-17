@@ -16,6 +16,7 @@ export const METRICS = [
   "enrollAnnual",
   "enrollRecurring",
   "enrollMonthly",
+  "enrollPacto",
   "cancellations",
   "plansRevenue",
   "totalpassVisits",
@@ -28,7 +29,7 @@ export const METRICS = [
 export type Metric = (typeof METRICS)[number];
 type Values = Partial<Record<Metric, number | null>>;
 
-const COUNT_METRICS = new Set<Metric>(["students", "enrollAnnual", "enrollRecurring", "enrollMonthly", "cancellations", "totalpassVisits", "wellhubVisits"]);
+const COUNT_METRICS = new Set<Metric>(["students", "enrollAnnual", "enrollRecurring", "enrollMonthly", "enrollPacto", "cancellations", "totalpassVisits", "wellhubVisits"]);
 
 const count = z.number().int("use um número inteiro").min(0, "não pode ser negativo").max(10_000_000).nullable().optional();
 const money = z.number().finite().min(0, "não pode ser negativo").max(1e12).nullable().optional();
@@ -162,6 +163,7 @@ export const INDICATORS = [
   "enrollAnnual",
   "enrollRecurring",
   "enrollMonthly",
+  "enrollPacto",
   "enrollTotal",
   "cancellations",
   "balance",
@@ -261,6 +263,8 @@ export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], 
       pending[idx].months.push({ entered: new Set(days.map((d) => d.date)).size, expected: u.active ? expectedDays(u.since) : 0 });
       const v = unitMonth(days, closing);
       for (const m of METRICS) col[m] = add(col[m], v[m]);
+      // Total de matrículas: os três tipos quando digitados; senão, o total que vem do Pacto.
+      col.enrollTotal = add(col.enrollTotal, sumOf(v.enrollAnnual, v.enrollRecurring, v.enrollMonthly) ?? v.enrollPacto);
       const revenue = sumOf(v.plansRevenue, v.totalpassValue, v.wellhubValue, v.otherRevenue);
       if (revenue !== null && v.expenses !== null) {
         resultBase = add(resultBase, revenue);
@@ -274,7 +278,6 @@ export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], 
       }
     });
 
-    col.enrollTotal = sumOf(col.enrollAnnual, col.enrollRecurring, col.enrollMonthly);
     col.balance = col.enrollTotal === null && col.cancellations === null ? null : (col.enrollTotal ?? 0) - (col.cancellations ?? 0);
     col.visitsTotal = sumOf(col.totalpassVisits, col.wellhubVisits);
     col.revenue = sumOf(col.plansRevenue, col.totalpassValue, col.wellhubValue, col.otherRevenue);

@@ -549,6 +549,7 @@ const ANNUAL_ROWS: ({ group: string } | { key: ControlIndicator; label: string; 
   { key: "enrollAnnual", label: "Matrículas: plano anual", fmt: "count" },
   { key: "enrollRecurring", label: "Matrículas: recorrente", fmt: "count" },
   { key: "enrollMonthly", label: "Matrículas: mensal", fmt: "count" },
+  { key: "enrollPacto", label: "Matrículas (Pacto: novas + rematrículas)", fmt: "count" },
   { key: "enrollTotal", label: "Total de matrículas", fmt: "count", strong: true },
   { key: "cancellations", label: "Cancelamentos", fmt: "count" },
   { key: "balance", label: "Saldo (matrículas − cancelamentos)", fmt: "signed" },

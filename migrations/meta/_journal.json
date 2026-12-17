@@ -127,6 +127,13 @@
       "when": 1797518170086,
       "tag": "0017_controle_pacto",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797523161099,
+      "tag": "0018_matriculas_pacto",
+      "breakpoints": true
     }
   ]
 }

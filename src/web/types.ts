@@ -171,6 +171,7 @@ export const controlMetrics = [
   "enrollAnnual",
   "enrollRecurring",
   "enrollMonthly",
+  "enrollPacto",
   "cancellations",
   "plansRevenue",
   "totalpassVisits",
@@ -221,6 +222,7 @@ export type ControlIndicator =
   | "enrollAnnual"
   | "enrollRecurring"
   | "enrollMonthly"
+  | "enrollPacto"
   | "enrollTotal"
   | "cancellations"
   | "balance"

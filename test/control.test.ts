@@ -164,3 +164,14 @@ describe("agente do Pacto", () => {
     expect((await call(null, "GET", "/integrations/pacto/control/units", undefined, { authorization: `Bearer ${key2}` })).status).toBe(401);
   });
 });
+
+describe("matrículas do Pacto", () => {
+  it("entram no total quando os três tipos estão vazios", () => {
+    const units = [{ id: "a", name: "A", active: true, revenueGoal: null }, { id: "b", name: "B", active: true, revenueGoal: null }];
+    const s = buildSummary(2026, units, [], [
+      { unitId: "a", month: "2026-03", enrollPacto: 40, cancellations: 30 },
+      { unitId: "b", month: "2026-03", enrollAnnual: 2, enrollMonthly: 3, enrollPacto: 99 },
+    ], "2026-12-17");
+    expect(s.months[2]).toMatchObject({ enrollPacto: 139, enrollTotal: 45, balance: 15 });
+  });
+});
