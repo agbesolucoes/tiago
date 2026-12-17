@@ -193,6 +193,15 @@ export interface ControlUnit {
   studentsGoal: number | null;
   note: string | null;
   position: number;
+  pactoKey: string | null;
+  pactoUnitId: number | null;
+}
+
+export interface ControlAgentStatus {
+  hasKey: boolean;
+  keyHint: string | null;
+  lastRunAt: string | null;
+  lastRunSummary: string | null;
 }
 
 export interface ControlDaily extends ControlValues {
@@ -228,7 +237,13 @@ export type ControlIndicator =
   | "margin"
   | "revenueGoal"
   | "goalPct"
-  | "revenuePerStudent";
+  | "revenuePerStudent"
+  | "expectedValue"
+  | "delinquencyValue"
+  | "delinquencyPct"
+  | "delinquentStudents"
+  | "riskTotal"
+  | "riskPct";
 export type ControlColumn = Record<ControlIndicator, number | null>;
 
 export interface ControlSummary {

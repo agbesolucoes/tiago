@@ -1,5 +1,5 @@
-import { and, eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { and, asc, eq } from "drizzle-orm";
+import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { requireMember, requireRole, type AppEnv } from "./api/context";
@@ -8,10 +8,11 @@ import { integrations } from "./api/integrations";
 import { ops } from "./api/ops";
 import { ValidationError } from "./api/helpers";
 import { api } from "./api/routes";
+import { agentContext, agentImport, importAgentData } from "./api/control";
 import { AuthError, CALENDAR_REDIRECT_PATH, CALENDAR_SCOPES, DRIVE_SCOPE, exchangeCode, finishLogin, startAuthorization, startLogin, type LoginTransaction } from "./auth/google";
 import { AccessDenied, allowedEmails, createSession, deleteSession, SESSION_COOKIE, SESSION_TTL_MS, upsertUser } from "./auth/session";
 import { getDb } from "./db/client";
-import { auditLog, integrationAccounts, users } from "./db/schema";
+import { auditLog, controlUnits, integrationAccounts, users } from "./db/schema";
 import type { Env } from "./env";
 import { runDueRoutines } from "./integrations/ads-evaluator";
 import { refreshCalendarList, syncAll, syncWorkspace } from "./integrations/calendar-sync";
@@ -261,6 +262,36 @@ app.post("/integrations/telegram/webhook", async (c) => {
   if (!update || typeof update.update_id !== "number") return c.json({ ok: true });
   await handleUpdate({ db: getDb(c.env.DB), env: c.env, defer: (job) => c.executionCtx.waitUntil(job) }, update);
   return c.json({ ok: true });
+});
+
+// ---------- Agente do Pacto (tarefa agendada do Claude) ----------
+// O Pacto só conversa com o Claude; o agente lê lá e grava aqui com a chave gerada na tela Controle anual.
+
+async function agentFrom(c: Context<AppEnv>) {
+  const auth = c.req.header("authorization") ?? "";
+  const key = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  const ctx = await agentContext(getDb(c.env.DB), key);
+  if (!ctx) throw new HTTPException(401, { message: "chave do agente inválida" });
+  return ctx;
+}
+
+app.get("/integrations/pacto/control/units", async (c) => {
+  const ctx = await agentFrom(c);
+  const rows = await ctx.db
+    .select({ id: controlUnits.id, name: controlUnits.name, active: controlUnits.active, partners: controlUnits.partners, pactoKey: controlUnits.pactoKey, pactoUnitId: controlUnits.pactoUnitId })
+    .from(controlUnits)
+    .where(eq(controlUnits.workspaceId, ctx.workspaceId))
+    .orderBy(asc(controlUnits.position));
+  return c.json(rows);
+});
+
+app.post("/integrations/pacto/control/import", async (c) => {
+  const ctx = await agentFrom(c);
+  const raw = await c.req.json().catch(() => null);
+  const parsed = agentImport.safeParse(raw);
+  if (!parsed.success) throw new ValidationError(parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })));
+  const counts = await importAgentData({ ...ctx, role: "member", timezone: "America/Sao_Paulo" }, parsed.data);
+  return c.json({ ok: true, ...counts });
 });
 
 const DAILY_SUMMARY_CRON = "0 11 * * *";

@@ -662,6 +662,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .control-help { margin: 0 0 0.75rem; max-width: 70rem; }
 .control-sub { font-size: 1.05rem; margin: 1.5rem 0 0.6rem; }
 .control-add { margin-top: 0.75rem; }
+.control-agent { margin-top: 1.25rem; max-width: 46rem; padding: 1rem 1.25rem; }
+.control-agent h3 { margin: 0 0 0.35rem; }
+.agent-key { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
+.agent-key p { flex-basis: 100%; margin: 0; }
+.agent-key-value { padding: 0.35rem 0.5rem; border-radius: 6px; background: var(--surface-2, rgba(127,127,127,0.12)); font-size: 0.85rem; word-break: break-all; user-select: all; }
+.sheet .cell-input.pacto-key { min-width: 17rem; font-family: ui-monospace, monospace; font-size: 0.8rem; }
 .row-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; margin: 0.75rem 0; }
 .sheet-wrap { overflow: auto; max-height: 75vh; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .sheet { border-collapse: separate; border-spacing: 0; font-size: 0.86rem; font-variant-numeric: tabular-nums; min-width: 100%; }

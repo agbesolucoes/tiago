@@ -5,7 +5,7 @@ import { Icon } from "../components/Icon";
 import { Empty, ErrorNote, Loading, PageHeader } from "../components/ui";
 import { useApp, useResource } from "../state";
 import { addDays, formatDay, today } from "../time";
-import type { ControlColumn, ControlDaily, ControlIndicator, ControlMetric, ControlMonthly, ControlSummary, ControlUnit, ControlValues } from "../types";
+import type { ControlAgentStatus, ControlColumn, ControlDaily, ControlIndicator, ControlMetric, ControlMonthly, ControlSummary, ControlUnit, ControlValues } from "../types";
 
 // ---------- Campos e formatação ----------
 
@@ -37,14 +37,22 @@ const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Jul
 const MONTHS_SHORT = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
 /** Unidades da planilha Controle Rede Omega, para cadastrar com um clique. */
-const SHEET_UNITS: { name: string; partners: boolean }[] = [
-  { name: "Campos Elíseos", partners: false },
-  { name: "São Bernardo", partners: true },
-  { name: "Vinhedo", partners: true },
-  { name: "Parque das Indústrias", partners: true },
-  { name: "Suaçuna", partners: true },
-  { name: "Cidade Dutra", partners: true },
+const SHEET_UNITS: { name: string; partners: boolean; pactoKey: string; pactoUnitId: number }[] = [
+  { name: "Campos Elíseos", partners: false, pactoKey: "1d408da87e4c838f8915be22bc56387c", pactoUnitId: 1 },
+  { name: "São Bernardo", partners: true, pactoKey: "1d408da87e4c838f8915be22bc56387c", pactoUnitId: 4 },
+  { name: "Vinhedo", partners: true, pactoKey: "df3259815dd1acc2ca6f0585531adb3e", pactoUnitId: 6 },
+  // No Pacto esta unidade se chama Jardim Planalto.
+  { name: "Parque das Indústrias", partners: true, pactoKey: "959f55b93b9fbe4c8cea72e40f0c78c8", pactoUnitId: 1 },
+  { name: "Suaçuna", partners: true, pactoKey: "8432b7f70972ded137bd1a903bac26b8", pactoUnitId: 1 },
+  { name: "Cidade Dutra", partners: true, pactoKey: "a793b3298854d50f5c81cc1c2ae4049a", pactoUnitId: 1 },
 ];
+
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** Vínculo com o Pacto das unidades da rede Omega, achado pelo nome. */
+export function sheetPacto(name: string) {
+  const u = SHEET_UNITS.find((x) => fold(x.name) === fold(name));
+  return u ? { pactoKey: u.pactoKey, pactoUnitId: u.pactoUnitId } : null;
+}
 
 const nf = (digits: number) => new Intl.NumberFormat("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const n0 = nf(0);
@@ -561,6 +569,14 @@ const ANNUAL_ROWS: ({ group: string } | { key: ControlIndicator; label: string; 
   { key: "revenueGoal", label: "Meta de faturamento", fmt: "money" },
   { key: "goalPct", label: "% da meta atingido", fmt: "pct" },
   { key: "revenuePerStudent", label: "Faturamento por aluno ativo", fmt: "money" },
+  { group: "Inadimplência (Pacto)" },
+  { key: "expectedValue", label: "Previsto a receber no mês", fmt: "money" },
+  { key: "delinquencyValue", label: "Em aberto", fmt: "money", strong: true },
+  { key: "delinquencyPct", label: "% de inadimplência", fmt: "pct" },
+  { key: "delinquentStudents", label: "Alunos inadimplentes", fmt: "count" },
+  { group: "Grupo de risco (Pacto, últimos 15 dias)" },
+  { key: "riskTotal", label: "Alunos em risco de evasão", fmt: "count", strong: true },
+  { key: "riskPct", label: "% da base em risco", fmt: "pct" },
 ];
 
 function fmtValue(v: number | null, fmt: Fmt) {
@@ -742,6 +758,11 @@ function UnitsTab({ units, reload, setUnits }: { units: ControlUnit[]; reload: (
       </Empty>
     );
 
+  const missingLinks = units
+    .filter((u) => !u.pactoKey || !u.pactoUnitId)
+    .map((u) => ({ u, link: sheetPacto(u.name) }))
+    .filter((x): x is { u: ControlUnit; link: { pactoKey: string; pactoUnitId: number } } => !!x.link);
+
   const goalInput = (u: ControlUnit, key: "revenueGoal" | "enrollmentGoal" | "studentsGoal", kind: Kind) => (
     <input
       className="cell-input"
@@ -776,6 +797,8 @@ function UnitsTab({ units, reload, setUnits }: { units: ControlUnit[]; reload: (
               <th>Meta de matrículas por mês</th>
               <th>Meta de alunos ativos</th>
               <th>Responsável / observação</th>
+              <th title="Chave da empresa no Pacto (32 letras e números)">Pacto: chave da empresa</th>
+              <th title="Código da unidade dentro da empresa no Pacto">Pacto: unidade</th>
               <th />
             </tr>
           </thead>
@@ -818,6 +841,44 @@ function UnitsTab({ units, reload, setUnits }: { units: ControlUnit[]; reload: (
                   />
                 </td>
                 <td>
+                  <input
+                    className="cell-input pacto-key"
+                    defaultValue={u.pactoKey ?? ""}
+                    key={`${u.id}-pk-${u.pactoKey}`}
+                    maxLength={32}
+                    spellCheck={false}
+                    aria-label={`${u.name}: chave da empresa no Pacto`}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim().toLowerCase() || null;
+                      if (v && !/^[0-9a-f]{32}$/.test(v)) {
+                        toast("A chave da empresa no Pacto tem 32 letras e números.", "error");
+                        e.target.value = u.pactoKey ?? "";
+                        return;
+                      }
+                      if (v !== u.pactoKey) patch(u, { pactoKey: v });
+                    }}
+                  />
+                </td>
+                <td>
+                  <input
+                    className="cell-input"
+                    inputMode="numeric"
+                    defaultValue={u.pactoUnitId ?? ""}
+                    key={`${u.id}-pu-${u.pactoUnitId}`}
+                    aria-label={`${u.name}: código da unidade no Pacto`}
+                    onBlur={(e) => {
+                      const raw = e.target.value.trim();
+                      const v = raw ? Number(raw) : null;
+                      if (v !== null && (!Number.isInteger(v) || v < 1)) {
+                        toast("Use o código numérico da unidade no Pacto.", "error");
+                        e.target.value = String(u.pactoUnitId ?? "");
+                        return;
+                      }
+                      if (v !== u.pactoUnitId) patch(u, { pactoUnitId: v });
+                    }}
+                  />
+                </td>
+                <td>
                   {canDelete && (
                     <button type="button" className="icon-btn" aria-label={`Excluir ${u.name}`} title="Excluir (só sem lançamentos)" onClick={() => remove(u)}>
                       <Icon name="trash" size={16} />
@@ -829,9 +890,95 @@ function UnitsTab({ units, reload, setUnits }: { units: ControlUnit[]; reload: (
           </tbody>
         </table>
       </div>
-      <button type="button" className="btn btn-secondary small control-add" disabled={busy} onClick={() => add([{ name: "Nova unidade" }])}>
-        <Icon name="plus" size={16} /> Nova unidade
-      </button>
+      <div className="row-actions control-add">
+        <button type="button" className="btn btn-secondary small" disabled={busy} onClick={() => add([{ name: "Nova unidade" }])}>
+          <Icon name="plus" size={16} /> Nova unidade
+        </button>
+        {missingLinks.length > 0 && (
+          <button type="button" className="btn btn-ghost small" onClick={() => missingLinks.forEach(({ u, link }) => patch(u, link))}>
+            Vincular ao Pacto as unidades da rede Omega ({missingLinks.length})
+          </button>
+        )}
+      </div>
+      <AgentCard />
     </>
+  );
+}
+
+/** Chave do agente do Pacto: a tarefa agendada do Claude usa esta chave para gravar no controle. */
+function AgentCard() {
+  const { toast } = useApp();
+  const { data, reload } = useResource<ControlAgentStatus>("/api/control/agent");
+  const [key, setKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function generate() {
+    if (data?.hasKey && !confirm("Gerar uma chave nova? A atual para de funcionar e o agente precisa receber a nova.")) return;
+    setBusy(true);
+    try {
+      const r = await api.post<{ key: string }>("/api/control/agent/key", {});
+      setKey(r.key);
+      reload();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke() {
+    if (!confirm("Desligar a chave? O agente deixa de conseguir gravar.")) return;
+    try {
+      await api.del("/api/control/agent/key");
+      setKey(null);
+      reload();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
+
+  return (
+    <section className="card control-agent">
+      <h3>Agente do Pacto</h3>
+      <p className="muted small">
+        Todo dia de manhã o agente lê no Pacto o faturamento de planos, os check-ins de Wellhub e TotalPass, a inadimplência e o grupo de risco de cada
+        unidade vinculada acima, e preenche este controle. Ele grava com a chave abaixo.
+      </p>
+      {key ? (
+        <div className="agent-key">
+          <p className="small">
+            <strong>Copie agora:</strong> a chave aparece só desta vez. Cole na conversa com o Claude que cuida do agente.
+          </p>
+          <code className="agent-key-value">{key}</code>
+          <button
+            type="button"
+            className="btn btn-secondary small"
+            onClick={() => navigator.clipboard?.writeText(key).then(() => toast("Chave copiada."), () => toast("Não deu para copiar; selecione o texto.", "error"))}
+          >
+            Copiar
+          </button>
+        </div>
+      ) : (
+        data?.hasKey && <p className="small">Chave ativa terminando em …{data.keyHint}.</p>
+      )}
+      {data?.lastRunAt ? (
+        <p className="small">
+          Última execução: {new Date(data.lastRunAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+          {data.lastRunSummary ? ` · ${data.lastRunSummary}` : ""}
+        </p>
+      ) : (
+        <p className="small muted">O agente ainda não rodou.</p>
+      )}
+      <div className="row-actions">
+        <button type="button" className="btn btn-primary small" disabled={busy} onClick={generate}>
+          {data?.hasKey ? "Gerar chave nova" : "Gerar chave do agente"}
+        </button>
+        {data?.hasKey && (
+          <button type="button" className="btn btn-ghost small" onClick={revoke}>
+            Desligar chave
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
