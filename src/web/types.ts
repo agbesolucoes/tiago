@@ -239,6 +239,7 @@ export type ControlIndicator =
   | "goalPct"
   | "revenuePerStudent"
   | "expectedValue"
+  | "receivedValue"
   | "delinquencyValue"
   | "delinquencyPct"
   | "delinquentStudents"

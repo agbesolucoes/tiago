@@ -150,6 +150,7 @@ export interface IndicatorRow {
   unitId: string;
   month: string;
   expectedValue?: number | null;
+  receivedValue?: number | null;
   delinquencyValue?: number | null;
   delinquentStudents?: number | null;
   riskTotal?: number | null;
@@ -179,6 +180,7 @@ export const INDICATORS = [
   "goalPct",
   "revenuePerStudent",
   "expectedValue",
+  "receivedValue",
   "delinquencyValue",
   "delinquencyPct",
   "delinquentStudents",
@@ -248,6 +250,7 @@ export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], 
       const ind = indicators.find((i) => i.unitId === u.id && i.month === key);
       if (ind) {
         col.expectedValue = add(col.expectedValue, ind.expectedValue ?? null);
+        col.receivedValue = add(col.receivedValue, ind.receivedValue ?? null);
         col.delinquencyValue = add(col.delinquencyValue, ind.delinquencyValue ?? null);
         col.delinquentStudents = add(col.delinquentStudents, ind.delinquentStudents ?? null);
         col.riskTotal = add(col.riskTotal, ind.riskTotal ?? null);

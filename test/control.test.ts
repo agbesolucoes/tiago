@@ -140,7 +140,7 @@ describe("agente do Pacto", () => {
     expect(days[0]).toMatchObject({ students: 500, plansRevenue: 739, wellhubVisits: 30 });
 
     const s = await json(await call(u, "GET", "/api/control/summary?year=2026"));
-    expect(s.months[11]).toMatchObject({ delinquencyValue: 3000, expectedValue: 50000, delinquentStudents: 20, riskTotal: 230, wellhubVisits: 64, visitsTotal: 76 });
+    expect(s.months[11]).toMatchObject({ delinquencyValue: 3000, expectedValue: 50000, receivedValue: 47000, delinquentStudents: 20, riskTotal: 230, wellhubVisits: 64, visitsTotal: 76 });
     expect(s.months[11].delinquencyPct).toBeCloseTo(0.06);
     expect(s.months[11].riskPct).toBeCloseTo(230 / 561);
     expect(s.months[10].plansRevenue).toBe(85000);

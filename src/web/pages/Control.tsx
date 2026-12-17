@@ -571,6 +571,7 @@ const ANNUAL_ROWS: ({ group: string } | { key: ControlIndicator; label: string; 
   { key: "revenuePerStudent", label: "Faturamento por aluno ativo", fmt: "money" },
   { group: "Inadimplência (Pacto)" },
   { key: "expectedValue", label: "Previsto a receber no mês", fmt: "money" },
+  { key: "receivedValue", label: "Recebido no mês", fmt: "money" },
   { key: "delinquencyValue", label: "Em aberto", fmt: "money", strong: true },
   { key: "delinquencyPct", label: "% de inadimplência", fmt: "pct" },
   { key: "delinquentStudents", label: "Alunos inadimplentes", fmt: "count" },
