@@ -99,6 +99,13 @@
       "when": 1797450662491,
       "tag": "0013_seo_ia",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797504511465,
+      "tag": "0014_lembrete_padrao",
+      "breakpoints": true
     }
   ]
 }

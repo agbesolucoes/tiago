@@ -86,6 +86,8 @@ export async function refreshCalendarList(deps: SyncDeps, account: Account) {
   const firstTime = existing.length === 0;
   for (const c of list) {
     const writable = c.accessRole === "owner" || c.accessRole === "writer";
+    const defaults = c.defaultReminders?.map((r) => r.minutes) ?? [];
+    const defaultReminderMinutes = defaults.length ? Math.min(...defaults) : null;
     await deps.db
       .insert(calendars)
       .values({
@@ -98,10 +100,11 @@ export async function refreshCalendarList(deps: SyncDeps, account: Account) {
         writable,
         // Na primeira conexão só a agenda principal entra na sincronização.
         selected: firstTime && !!c.primary,
+        defaultReminderMinutes,
       })
       .onConflictDoUpdate({
         target: [calendars.accountId, calendars.googleCalendarId],
-        set: { summary: c.summary, primary: !!c.primary, writable, updatedAt: Date.now() },
+        set: { summary: c.summary, primary: !!c.primary, writable, defaultReminderMinutes, updatedAt: Date.now() },
       });
   }
   if (firstTime && !account.defaultCalendarId) {
@@ -134,11 +137,22 @@ async function hasPendingJob(db: Db, eventId: string) {
   return !!row;
 }
 
-function remoteReminder(ev: GoogleEvent): number | null | undefined {
-  const popup = ev.reminders?.overrides?.filter((r) => r.method === "popup").map((r) => r.minutes);
-  if (popup?.length) return Math.min(...popup);
-  // Lembrete padrão do Google: mantém o que a Central tiver.
-  return undefined;
+/** Antecedência usada quando o evento segue o lembrete padrão e a agenda do Google não tem um. */
+export const FALLBACK_REMINDER_MINUTES = 30;
+
+/**
+ * Lembrete de um evento do Google, em minutos (null = sem lembrete). Evento com "lembrete padrão" usa o padrão da
+ * agenda; se a agenda não tiver, 30 minutos, para a Central avisar dos compromissos mesmo assim. Evento de dia
+ * inteiro com lembrete padrão não avisa (o resumo do dia já cobre).
+ */
+export function remoteReminder(ev: GoogleEvent, calendarDefault: number | null, allDay: boolean): number | null {
+  const r = ev.reminders;
+  if (r && r.useDefault === false) {
+    const mins = (r.overrides ?? []).map((o) => o.minutes);
+    return mins.length ? Math.min(...mins) : null;
+  }
+  if (allDay) return null;
+  return calendarDefault ?? FALLBACK_REMINDER_MINUTES;
 }
 
 function originalStart(ev: GoogleEvent, timeZone: string) {
@@ -186,7 +200,7 @@ async function applyRemoteEvent(deps: SyncDeps, cal: Calendar, timeZone: string,
   if (!times) return "ok";
   const tz = ev.start?.timeZone ?? timeZone;
   const series = ev.recurrence ? fromGoogleRecurrence(ev.recurrence, tz) : null;
-  const reminder = remoteReminder(ev);
+  const reminder = remoteReminder(ev, cal.defaultReminderMinutes, times.allDay);
   const values = {
     title: ev.summary?.trim() || "(sem título)",
     description: ev.description ?? null,
@@ -197,7 +211,7 @@ async function applyRemoteEvent(deps: SyncDeps, cal: Calendar, timeZone: string,
     recurrenceEndsAt: series ? seriesEnd({ ...times, timezone: tz, recurrence: series.recurrence }) : null,
     seriesId: master?.id ?? null,
     originalStartAt: original,
-    ...(reminder !== undefined && { reminderMinutes: reminder }),
+    reminderMinutes: reminder,
     syncStatus: "synced" as const,
   };
   if (local) {
@@ -337,7 +351,7 @@ function toGoogle(ev: LocalEvent): GoogleEvent {
     end: ev.allDay ? { date: date(ev.endAt) } : { dateTime: new Date(ev.endAt).toISOString(), timeZone: ev.timezone },
     // Sem regra, [] remove a repetição no Google ao editar.
     recurrence: ev.recurrence ? toGoogleRecurrence({ ...ev, recurrence: ev.recurrence }) : [],
-    reminders: ev.reminderMinutes != null ? { useDefault: false, overrides: [{ method: "popup", minutes: ev.reminderMinutes }] } : { useDefault: true },
+    reminders: ev.reminderMinutes != null ? { useDefault: false, overrides: [{ method: "popup", minutes: ev.reminderMinutes }] } : { useDefault: false, overrides: [] },
   };
 }
 
@@ -467,10 +481,13 @@ export async function syncWorkspace(deps: SyncDeps, workspaceId: string) {
   const jobs = await processJobs(deps, { workspaceId });
   let imported = 0;
   try {
-    const selected = await deps.db
-      .select()
-      .from(calendars)
-      .where(and(eq(calendars.accountId, account.id), eq(calendars.selected, true)));
+    const listSelected = () => deps.db.select().from(calendars).where(and(eq(calendars.accountId, account.id), eq(calendars.selected, true)));
+    let selected = await listSelected();
+    // Sync completo (primeira vez ou recomeço): atualiza antes os lembretes padrão das agendas.
+    if (selected.some((c) => !c.syncToken)) {
+      await refreshCalendarList(deps, account);
+      selected = await listSelected();
+    }
     for (const cal of selected) imported += await syncCalendar(deps, account, cal);
     await deps.db
       .update(integrationAccounts)

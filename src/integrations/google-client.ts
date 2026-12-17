@@ -46,6 +46,7 @@ export interface CalendarListEntry {
   summary: string;
   primary?: boolean;
   accessRole: "freeBusyReader" | "reader" | "writer" | "owner";
+  defaultReminders?: { method: string; minutes: number }[];
 }
 
 async function parseError(res: Response): Promise<GoogleError> {
