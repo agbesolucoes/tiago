@@ -12,7 +12,7 @@ async function inflate(data: Uint8Array) {
 }
 
 /** Conteúdo de um arquivo dentro do zip, ou null se ele não existir. */
-async function readZipEntry(zip: Uint8Array, wanted: string): Promise<Uint8Array | null> {
+export async function readZipEntry(zip: Uint8Array, wanted: string): Promise<Uint8Array | null> {
   // Fim do diretório central: assinatura 0x06054b50 nos últimos 64 KB (o comentário do zip pode vir depois).
   let end = -1;
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 65_557); i--) {

@@ -13,6 +13,7 @@ import { AccessDenied, allowedEmails, createSession, deleteSession, SESSION_COOK
 import { getDb } from "./db/client";
 import { auditLog, integrationAccounts, users } from "./db/schema";
 import type { Env } from "./env";
+import { runDueRoutines } from "./integrations/ads-evaluator";
 import { refreshCalendarList, syncAll, syncWorkspace } from "./integrations/calendar-sync";
 import { pruneReminders, sendReminders } from "./integrations/reminders";
 import { handleUpdate, notifyDraft, sendDailySummaries, syncBotCommands, telegramEnabled } from "./integrations/telegram-bot";
@@ -264,8 +265,10 @@ app.post("/integrations/telegram/webhook", async (c) => {
 
 const DAILY_SUMMARY_CRON = "0 11 * * *";
 const BACKUP_CRON = "0 6 * * *";
+/** De hora em hora: rotinas do avaliador de campanhas (cada workspace escolhe o horário local). */
+const ADS_CRON = "2 * * * *";
 /** Os mesmos de `triggers.crons` no wrangler.jsonc; o servidor Node usa esta lista. */
-export const CRONS = ["*/5 * * * *", BACKUP_CRON, DAILY_SUMMARY_CRON];
+export const CRONS = ["*/5 * * * *", BACKUP_CRON, DAILY_SUMMARY_CRON, ADS_CRON];
 
 export default {
   fetch: app.fetch,
@@ -280,7 +283,8 @@ export default {
         await recordError(db, `cron ${name}`, e);
       }
     };
-    if (controller.cron === DAILY_SUMMARY_CRON) ctx.waitUntil(run("resumo", () => sendDailySummaries({ db, env })));
+    if (controller.cron === ADS_CRON) ctx.waitUntil(run("campanhas", () => runDueRoutines({ db, env })));
+    else if (controller.cron === DAILY_SUMMARY_CRON) ctx.waitUntil(run("resumo", () => sendDailySummaries({ db, env })));
     else if (controller.cron === BACKUP_CRON)
       ctx.waitUntil(
         run("backup", async () => {

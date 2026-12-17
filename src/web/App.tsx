@@ -4,6 +4,7 @@ import { api, ApiError } from "./api";
 import { Icon } from "./components/Icon";
 import { Loading } from "./components/ui";
 import { AgendaPage } from "./pages/Agenda";
+import { CampaignsPage } from "./pages/Campaigns";
 import { ControlPage } from "./pages/Control";
 import { DashboardPage } from "./pages/Dashboard";
 import { IdeasPage } from "./pages/Ideas";
@@ -30,6 +31,7 @@ const nav = [
   { to: "/mercado", label: "Mercado", icon: "map" },
   { to: "/secretaria", label: "Secretária", icon: "notes" },
   { to: "/seo", label: "SEO", icon: "globe" },
+  { to: "/campanhas", label: "Campanhas", icon: "chart" },
 ];
 
 export function App() {
@@ -67,6 +69,7 @@ export function App() {
             <Route path="mercado" element={<MarketPage />} />
             <Route path="secretaria" element={<SecretaryPage />} />
             <Route path="seo" element={<SeoPage />} />
+            <Route path="campanhas" element={<CampaignsPage />} />
             <Route path="busca" element={<SearchPage />} />
             <Route path="configuracoes" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
