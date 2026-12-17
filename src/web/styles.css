@@ -78,14 +78,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .shell { display: flex; min-height: 100vh; }
 .sidebar {
   width: 232px; flex-shrink: 0; position: sticky; top: 0; height: 100vh;
-  display: flex; flex-direction: column; gap: 1.25rem; padding: 1.25rem 0.9rem;
+  display: flex; flex-direction: column; gap: 1rem; padding: 1.1rem 0.8rem 1rem;
   background: var(--surface); border-right: 1px solid var(--border);
 }
-.brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.05rem; padding: 0 0.4rem; }
+.brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.05rem; padding: 0 0.4rem; color: var(--text); text-decoration: none; }
 .brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--on-accent); }
 .brand-lg { font-size: 1.3rem; padding: 0; }
 .brand-lg .brand-mark { width: 44px; height: 44px; border-radius: 12px; }
-.side-nav { display: flex; flex-direction: column; gap: 2px; }
+.side-nav { display: flex; flex-direction: column; gap: 0.9rem; flex: 1; min-height: 0; overflow-y: auto; margin: 0 -0.3rem; padding: 0 0.3rem; scrollbar-width: thin; }
+.side-group { display: flex; flex-direction: column; gap: 2px; }
+.side-group-title { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 0 0.7rem 0.3rem; margin: 0; opacity: 0.85; }
 .side-nav a {
   display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.7rem; border-radius: var(--radius-sm);
   color: var(--muted); text-decoration: none; font-weight: 550;
@@ -104,12 +106,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .topbar .topbar-brand, .topbar .topbar-mobile { display: none; }
 .search-box {
-  flex: 1; max-width: 520px; display: flex; align-items: center; gap: 0.5rem; padding: 0 0.8rem;
+  flex: 1; min-width: 0; max-width: 520px; display: flex; align-items: center; gap: 0.5rem; padding: 0 0.8rem;
   background: var(--surface); border: 1px solid var(--border); border-radius: 999px; color: var(--muted);
 }
 .search-box input { flex: 1; border: 0; background: transparent; padding: 0.5rem 0; outline: none; color: var(--text); min-width: 0; }
 .search-box:focus-within { border-color: var(--accent); }
-.content { padding: 1.75rem 2rem 3rem; max-width: 1240px; width: 100%; }
+.content { padding: 1.75rem 2rem 3rem; max-width: 1280px; width: 100%; margin: 0 auto; }
+.content.wide { max-width: none; }
 .bottom-nav { display: none; }
 
 /* ---------- Componentes ---------- */
@@ -369,17 +372,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
     display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; background: var(--surface);
     border-top: 1px solid var(--border); padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom));
   }
-  .bottom-nav a {
-    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.1rem; padding: 0.3rem 0;
-    color: var(--muted); text-decoration: none; font-size: 0.7rem; font-weight: 600; border-radius: 8px;
+  .bottom-nav a, .bottom-nav button {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.35rem 0;
+    color: var(--muted); text-decoration: none; font-size: 0.72rem; font-weight: 600; border-radius: 8px;
+    background: none; border: 0; cursor: pointer;
   }
-  .bottom-nav a.active { color: var(--accent); }
+  .bottom-nav span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bottom-nav a.active, .bottom-nav button.active { color: var(--accent); }
 }
 
 /* ---------- Configurações ---------- */
 .side-settings {
   display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.7rem; border-radius: var(--radius-sm);
-  color: var(--muted); text-decoration: none; font-weight: 550; margin-top: auto;
+  color: var(--muted); text-decoration: none; font-weight: 550;
 }
 .side-settings:hover { background: var(--surface-2); color: var(--text); }
 .side-settings.active { background: var(--accent-soft); color: var(--accent); }
@@ -559,7 +564,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .secretary-meta { grid-template-columns: 1fr 1fr; }
   .secretary-recent-item { grid-template-columns: 1fr auto; }
   .secretary-recent-item .muted { display: none; }
-  .bottom-nav a span { font-size: 0.64rem; }
 }
 
 /* ---------- Anotações (quadro Kanban com colunas livres) ---------- */
@@ -636,8 +640,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (max-width: 760px) {
   .seo-score { grid-template-columns: 1fr; }
   .seo-url { flex-direction: column; }
-  .bottom-nav { overflow-x: auto; }
-  .bottom-nav a { flex: 1 0 58px; }
 }
 
 @media print {
@@ -783,4 +785,94 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .ads-tabs, .ads-report-list, .ads-report-head .seo-actions { display: none !important; }
   .ads-reports { display: block; }
   .ads-report { padding: 0; }
+}
+
+/* ---------- Refinamento de layout (padrões comuns) ---------- */
+/* Campos sem classe própria ganham o mesmo visual em todas as telas. :where() mantém a especificidade zero,
+   então estilos específicos (células da planilha, busca do topo) continuam valendo. */
+:where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]), select, textarea) {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: var(--radius-sm); padding: 0.5rem 0.7rem; min-height: 40px; max-width: 100%;
+}
+:where(input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+:where(textarea) { min-height: 80px; resize: vertical; }
+.segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.segmented::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
+.segmented button { flex-shrink: 0; white-space: nowrap; }
+.tabs { scrollbar-width: none; }
+.secretary, .seo, .settings-section { max-width: 960px; }
+.settings-head { flex-wrap: wrap; }
+.settings-head > div:first-child { flex: 1 1 18rem; min-width: 0; }
+.page-head h1 { overflow-wrap: anywhere; }
+
+/* Painel em telas médias: colunas empilhadas, laterais lado a lado. */
+@media (max-width: 1100px) {
+  .dash-grid { grid-template-columns: 1fr; }
+  .dash-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .ads-reports { grid-template-columns: 1fr; }
+}
+
+/* Tablet e notebook pequeno: menu lateral vira trilho só de ícones (nome aparece ao passar o mouse). */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .sidebar { width: 72px; padding: 1rem 0.6rem; align-items: stretch; }
+  .brand { justify-content: center; padding: 0; }
+  .brand-name, .side-label, .side-group-title, .who { display: none; }
+  .side-nav { gap: 0.5rem; }
+  .side-group + .side-group { border-top: 1px solid var(--border); padding-top: 0.5rem; }
+  .side-nav a, .side-settings { justify-content: center; padding: 0.6rem 0; }
+  .side-foot { justify-content: center; padding: 0.6rem 0 0; }
+  .topbar { padding: 0.75rem 1.5rem; }
+  .content { padding: 1.5rem 1.5rem 3rem; }
+}
+
+/* Telas baixas (notebook com zoom): menu lateral rola sem esconder Configurações. */
+@media (max-height: 720px) and (min-width: 761px) {
+  .sidebar { gap: 0.75rem; padding-block: 0.8rem; }
+  .side-nav a { padding-block: 0.42rem; }
+}
+
+/* Menu "Mais" do celular */
+.more-backdrop { display: none; }
+@media (max-width: 760px) {
+  .topbar { gap: 0.6rem; }
+  .bottom-nav { justify-content: space-around; }
+  .more-backdrop {
+    display: flex; align-items: flex-end; position: fixed; inset: 0; z-index: 20; background: rgb(10 15 12 / 0.45);
+    animation: fade-in 0.15s ease-out;
+  }
+  .more-sheet {
+    width: 100%; max-height: 85vh; overflow-y: auto; background: var(--surface); border-radius: 18px 18px 0 0;
+    padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 1rem;
+    box-shadow: 0 -10px 40px rgb(0 0 0 / 0.2); animation: slide-up 0.18s ease-out;
+  }
+  .more-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0 0.25rem; }
+  .more-group .side-group-title { padding: 0 0.25rem 0.4rem; }
+  .more-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+  .more-grid a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem; min-height: 76px;
+    padding: 0.6rem 0.3rem; border-radius: var(--radius); background: var(--surface-2); color: var(--text);
+    text-decoration: none; font-size: 0.82rem; font-weight: 600; text-align: center;
+  }
+  .more-grid a.active { background: var(--accent-soft); color: var(--accent); }
+  .more-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+
+  /* Ajustes de telas no celular */
+  .page-actions > * { flex: 1 1 auto; }
+  .page-actions .segmented { flex: 0 1 auto; }
+  .ads-toolbar .btn { margin-left: 0; width: 100%; }
+  .ads-agenda li { grid-template-columns: 70px 1fr; }
+  .ads-agenda li > :last-child { grid-column: 1 / -1; }
+  .ads-generate { flex-wrap: wrap; }
+  .control-bar { gap: 0.5rem; }
+  .control-nav { width: 100%; }
+  .control-nav input[type="date"], .control-nav select { flex: 1; min-width: 0; }
+  .control-agent { padding: 1rem; }
+  .agent-key-value { max-width: 100%; }
+  .ads-accounts { min-width: 560px; }
+  .seo-total-num { font-size: 2.5rem; }
+}
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes slide-up { from { transform: translateY(24px); opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) {
+  .more-backdrop, .more-sheet { animation: none; }
 }
