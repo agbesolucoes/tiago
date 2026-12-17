@@ -762,3 +762,128 @@ export const controlMonthly = sqliteTable(
   },
   (t) => [uniqueIndex("control_monthly_unit_month_idx").on(t.workspaceId, t.unitId, t.month)],
 );
+
+// ---------- Avaliador de campanhas (Meta Ads, somente leitura) ----------
+
+/** Conexão com a API de Marketing da Meta: um token de usuário do sistema por workspace, cifrado. */
+export const adsSettings = sqliteTable("ads_settings", {
+  workspaceId: text()
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  tokenEnc: text(),
+  /** Últimos 4 caracteres, para a tela mostrar qual token está salvo. */
+  tokenHint: text(),
+  /** Nome do usuário (ou usuário do sistema) dono do token, como a Meta informa. */
+  tokenOwner: text(),
+  lastError: text(),
+  lastSyncAt: integer(),
+  ...timestamps,
+});
+
+/** Conta de anúncios vista pelo token. Só as marcadas como monitoradas entram nos relatórios. */
+export const adsAccounts = sqliteTable(
+  "ads_accounts",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Id da Meta sem o prefixo act_. */
+    accountId: text().notNull(),
+    name: text().notNull(),
+    currency: text(),
+    timezone: text(),
+    /** account_status da Meta: 1 ativa, 2 desativada, 3 pendência de pagamento, 101 encerrada... */
+    accountStatus: integer(),
+    /** Cliente ou unidade a que a conta pertence (ex.: Omega Cidade Dutra). */
+    client: text(),
+    monitored: integer({ mode: "boolean" }).notNull().default(false),
+    /** Meta de custo por resultado (lead, conversa...), em reais. Opcional. */
+    costGoal: real(),
+    note: text(),
+    lastError: text(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("ads_accounts_ws_account_idx").on(t.workspaceId, t.accountId)],
+);
+
+export const adsReportKinds = ["diario", "semanal", "mensal", "manual"] as const;
+
+/** Relatório gerado (pela rotina ou pelo botão). Guarda os números lidos e o texto pronto. */
+export const adsReports = sqliteTable(
+  "ads_reports",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    kind: text({ enum: adsReportKinds }).notNull(),
+    /** Período analisado, datas locais AAAA-MM-DD. */
+    periodStart: text().notNull(),
+    periodEnd: text().notNull(),
+    status: text({ enum: ["running", "ready", "failed"] }).notNull().default("running"),
+    summary: text(),
+    data: text({ mode: "json" }).$type<Record<string, unknown>>(),
+    evaluations: integer().notNull().default(0),
+    error: text(),
+    ...timestamps,
+  },
+  (t) => [index("ads_reports_ws_idx").on(t.workspaceId, t.createdAt)],
+);
+
+export const adsEvalStatuses = ["pendente", "em_teste", "aplicada", "descartada"] as const;
+export const adsEvalCategories = ["resultado", "alcance", "publico", "criativo", "orcamento", "alerta", "outro"] as const;
+
+/** Avaliação com orientação de melhoria. As automáticas se repetem na mesma linha enquanto seguem abertas. */
+export const adsEvaluations = sqliteTable(
+  "ads_evaluations",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    reportId: text().references(() => adsReports.id, { onDelete: "set null" }),
+    accountId: text(),
+    accountName: text(),
+    campaignId: text(),
+    campaignName: text(),
+    category: text({ enum: adsEvalCategories }).notNull(),
+    severity: text({ enum: ["alta", "media", "baixa"] }).notNull().default("media"),
+    title: text().notNull(),
+    diagnosis: text(),
+    recommendation: text(),
+    metrics: text({ mode: "json" }).$type<Record<string, number | string | null>>(),
+    status: text({ enum: adsEvalStatuses }).notNull().default("pendente"),
+    /** Regra + campanha, para não repetir a mesma orientação todo dia. Nulo nas manuais. */
+    ruleKey: text(),
+    source: text({ enum: ["auto", "manual"] }).notNull().default("auto"),
+    firstSeen: text().notNull(),
+    lastSeen: text().notNull(),
+    occurrences: integer().notNull().default(1),
+    /** Data local (AAAA-MM-DD) para conferir o resultado; aparece na agenda de análise. */
+    reviewDate: text(),
+    note: text(),
+    ...timestamps,
+  },
+  (t) => [index("ads_evaluations_ws_idx").on(t.workspaceId, t.status, t.lastSeen), index("ads_evaluations_rule_idx").on(t.workspaceId, t.ruleKey)],
+);
+
+/** Rotinas da agenda de análise: diária, semanal (segunda) e mensal (dia 1), no horário local escolhido. */
+export const adsRoutines = sqliteTable(
+  "ads_routines",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    kind: text({ enum: ["diario", "semanal", "mensal"] }).notNull(),
+    active: integer({ mode: "boolean" }).notNull().default(true),
+    /** Hora local (0–23). */
+    hour: integer().notNull().default(7),
+    /** Data local da última execução, para rodar uma vez por período. */
+    lastRunDate: text(),
+    lastReportId: text(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("ads_routines_ws_kind_idx").on(t.workspaceId, t.kind)],
+);

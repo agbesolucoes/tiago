@@ -21,6 +21,7 @@ import {
   ValidationError,
 } from "./helpers";
 import { deleteEventStatements } from "./event-delete";
+import { registerAds } from "./ads";
 import { registerBoardNotes } from "./board-notes";
 import { registerControl } from "./control";
 import { registerMarket } from "./market";
@@ -40,6 +41,7 @@ registerTaskDetails(api);
 registerMarket(api);
 registerSecretary(api);
 registerSeo(api);
+registerAds(api);
 registerNotifications(api);
 
 const LIST_LIMIT = 500;
