@@ -22,6 +22,7 @@ import {
 } from "./helpers";
 import { deleteEventStatements } from "./event-delete";
 import { registerBoardNotes } from "./board-notes";
+import { registerControl } from "./control";
 import { registerMarket } from "./market";
 import { registerNotes } from "./notes";
 import { registerSecretary } from "./secretary";
@@ -34,6 +35,7 @@ export const api = new Hono<AppEnv>();
 api.use("*", requireMember);
 registerNotes(api);
 registerBoardNotes(api);
+registerControl(api);
 registerTaskDetails(api);
 registerMarket(api);
 registerSecretary(api);
