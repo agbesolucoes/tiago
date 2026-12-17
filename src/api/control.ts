@@ -1,8 +1,8 @@
 import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { controlDaily, controlMonthly, controlUnits } from "../db/schema";
-import { newId } from "../lib/crypto";
+import { controlAgent, controlDaily, controlIndicators, controlMonthly, controlUnits } from "../db/schema";
+import { newId, randomToken, sha256 } from "../lib/crypto";
 import { requireRole, type AppEnv, type RequestContext } from "./context";
 import { auditInsert, ensureRef, notFound, parseBody, serialize, ValidationError } from "./helpers";
 
@@ -16,6 +16,7 @@ export const METRICS = [
   "enrollAnnual",
   "enrollRecurring",
   "enrollMonthly",
+  "enrollPacto",
   "cancellations",
   "plansRevenue",
   "totalpassVisits",
@@ -28,7 +29,7 @@ export const METRICS = [
 export type Metric = (typeof METRICS)[number];
 type Values = Partial<Record<Metric, number | null>>;
 
-const COUNT_METRICS = new Set<Metric>(["students", "enrollAnnual", "enrollRecurring", "enrollMonthly", "cancellations", "totalpassVisits", "wellhubVisits"]);
+const COUNT_METRICS = new Set<Metric>(["students", "enrollAnnual", "enrollRecurring", "enrollMonthly", "enrollPacto", "cancellations", "totalpassVisits", "wellhubVisits"]);
 
 const count = z.number().int("use um número inteiro").min(0, "não pode ser negativo").max(10_000_000).nullable().optional();
 const money = z.number().finite().min(0, "não pode ser negativo").max(1e12).nullable().optional();
@@ -44,6 +45,15 @@ const unitFields = {
   studentsGoal: z.number().int().min(0).max(1e7).nullable().optional(),
   note: z.string().max(500).nullable().optional(),
   position: z.number().finite().optional(),
+  pactoKey: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[0-9a-f]{32}$/, "a chave da empresa no Pacto tem 32 letras e números")
+    .nullable()
+    .optional()
+    .or(z.literal("").transform(() => null)),
+  pactoUnitId: z.number().int().min(1).max(1e9).nullable().optional(),
 };
 const unitCreate = z.strictObject(unitFields);
 const unitUpdate = z.strictObject({ ...unitFields, name: unitFields.name.optional() });
@@ -59,6 +69,31 @@ const note = z.string().max(1000).nullable().optional();
 
 const dailyPut = z.strictObject({ unitId: z.string().min(1), date: dateStr, ...metricFields, note });
 const monthlyPut = z.strictObject({ unitId: z.string().min(1), month: monthStr, ...metricFields, note });
+
+const indicatorPut = z.strictObject({
+  unitId: z.string().min(1),
+  month: monthStr,
+  asOf: dateStr.nullable().optional(),
+  expectedValue: money,
+  receivedValue: money,
+  delinquencyValue: money,
+  delinquentStudents: count,
+  riskTotal: count,
+  riskBase: count,
+  riskLow: count,
+  riskHigh: count,
+  riskVeryHigh: count,
+});
+
+/** O que o agente do Pacto envia de uma vez: dias, fechamentos de meses passados e indicadores do mês. */
+export const agentImport = z.strictObject({
+  days: z.array(dailyPut.omit({ note: true })).max(5000).optional(),
+  closings: z.array(monthlyPut.omit({ note: true })).max(500).optional(),
+  indicators: z.array(indicatorPut).max(500).optional(),
+  summary: z.string().max(4000).optional(),
+});
+export type AgentImport = z.infer<typeof agentImport>;
+export type IndicatorInput = z.infer<typeof indicatorPut>;
 
 function daysInMonth(year: number, month: number) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -112,12 +147,23 @@ export interface MonthlyRow extends Values {
   unitId: string;
   month: string;
 }
+export interface IndicatorRow {
+  unitId: string;
+  month: string;
+  expectedValue?: number | null;
+  receivedValue?: number | null;
+  delinquencyValue?: number | null;
+  delinquentStudents?: number | null;
+  riskTotal?: number | null;
+  riskBase?: number | null;
+}
 
 export const INDICATORS = [
   "students",
   "enrollAnnual",
   "enrollRecurring",
   "enrollMonthly",
+  "enrollPacto",
   "enrollTotal",
   "cancellations",
   "balance",
@@ -135,6 +181,13 @@ export const INDICATORS = [
   "revenueGoal",
   "goalPct",
   "revenuePerStudent",
+  "expectedValue",
+  "receivedValue",
+  "delinquencyValue",
+  "delinquencyPct",
+  "delinquentStudents",
+  "riskTotal",
+  "riskPct",
 ] as const;
 export type Indicator = (typeof INDICATORS)[number];
 type Column = Record<Indicator, Num>;
@@ -164,7 +217,7 @@ function unitMonth(days: DailyRow[], closing: MonthlyRow | undefined): Record<Me
  * alunos ativos é a foto do último dia (não soma entre dias nem meses); % da meta só em meses com
  * faturamento, e no mês em andamento a meta é proporcional aos dias lançados.
  */
-export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], monthly: MonthlyRow[], today: string) {
+export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], monthly: MonthlyRow[], today: string, indicators: IndicatorRow[] = []) {
   const months: Column[] = [];
   const pending: { unitId: string; name: string; months: { entered: number; expected: number }[] }[] = units.map((u) => ({
     unitId: u.id,
@@ -193,13 +246,25 @@ export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], 
     let resultBase: Num = null;
     let goal: Num = null;
     let revenueWithGoal: Num = null;
+    let riskBase: Num = null;
 
     units.forEach((u, idx) => {
+      const ind = indicators.find((i) => i.unitId === u.id && i.month === key);
+      if (ind) {
+        col.expectedValue = add(col.expectedValue, ind.expectedValue ?? null);
+        col.receivedValue = add(col.receivedValue, ind.receivedValue ?? null);
+        col.delinquencyValue = add(col.delinquencyValue, ind.delinquencyValue ?? null);
+        col.delinquentStudents = add(col.delinquentStudents, ind.delinquentStudents ?? null);
+        col.riskTotal = add(col.riskTotal, ind.riskTotal ?? null);
+        if (ind.riskTotal !== null && ind.riskTotal !== undefined) riskBase = add(riskBase, ind.riskBase ?? null);
+      }
       const days = daily.filter((d) => d.unitId === u.id && d.date.startsWith(key)).sort((a, b) => a.date.localeCompare(b.date));
       const closing = monthly.find((m) => m.unitId === u.id && m.month === key);
       pending[idx].months.push({ entered: new Set(days.map((d) => d.date)).size, expected: u.active ? expectedDays(u.since) : 0 });
       const v = unitMonth(days, closing);
       for (const m of METRICS) col[m] = add(col[m], v[m]);
+      // Total de matrículas: os três tipos quando digitados; senão, o total que vem do Pacto.
+      col.enrollTotal = add(col.enrollTotal, sumOf(v.enrollAnnual, v.enrollRecurring, v.enrollMonthly) ?? v.enrollPacto);
       const revenue = sumOf(v.plansRevenue, v.totalpassValue, v.wellhubValue, v.otherRevenue);
       if (revenue !== null && v.expenses !== null) {
         resultBase = add(resultBase, revenue);
@@ -213,7 +278,6 @@ export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], 
       }
     });
 
-    col.enrollTotal = sumOf(col.enrollAnnual, col.enrollRecurring, col.enrollMonthly);
     col.balance = col.enrollTotal === null && col.cancellations === null ? null : (col.enrollTotal ?? 0) - (col.cancellations ?? 0);
     col.visitsTotal = sumOf(col.totalpassVisits, col.wellhubVisits);
     col.revenue = sumOf(col.plansRevenue, col.totalpassValue, col.wellhubValue, col.otherRevenue);
@@ -221,6 +285,8 @@ export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], 
     col.revenueGoal = goal;
     col.goalPct = ratio(revenueWithGoal, goal);
     col.revenuePerStudent = ratio(col.revenue, col.students);
+    col.delinquencyPct = ratio(col.delinquencyValue, col.expectedValue);
+    col.riskPct = ratio(col.riskTotal, riskBase);
     months.push(col);
 
     yearResultBase = add(yearResultBase, resultBase);
@@ -236,6 +302,12 @@ export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], 
   total.revenueGoal = yearGoal;
   total.goalPct = ratio(yearRevenueWithGoal, yearGoal);
   total.revenuePerStudent = null;
+  total.delinquencyPct = ratio(total.delinquencyValue, total.expectedValue);
+  // Grupo de risco é foto: no ano vale a do último mês com dado.
+  const lastRisk = [...months].reverse().find((c) => c.riskTotal !== null);
+  total.riskTotal = lastRisk?.riskTotal ?? null;
+  total.riskPct = lastRisk?.riskPct ?? null;
+  total.delinquentStudents = null;
 
   const average = Object.fromEntries(
     INDICATORS.map((i) => {
@@ -244,8 +316,107 @@ export function buildSummary(year: number, units: UnitRow[], daily: DailyRow[], 
     }),
   ) as Column;
 
-  const r = (c: Column) => Object.fromEntries(INDICATORS.map((i) => [i, i === "margin" || i === "goalPct" ? c[i] : round2(c[i])])) as Column;
+  const r = (c: Column) => Object.fromEntries(INDICATORS.map((i) => [i, i === "margin" || i === "goalPct" || i === "delinquencyPct" || i === "riskPct" ? c[i] : round2(c[i])])) as Column;
   return { year, months: months.map(r), total: r(total), average: r(average), pending };
+}
+
+// ---------- Gravação (tela e agente) ----------
+
+type Fields = Values & { note?: string | null };
+
+/**
+ * Salva os campos enviados do dia da unidade (cria a linha se não existir).
+ * Campos não enviados ficam como estão. Linha que fica toda vazia é apagada.
+ */
+export async function saveDaily(ctx: RequestContext, unitId: string, date: string, fields: Fields, audit = true) {
+  const where = and(eq(controlDaily.workspaceId, ctx.workspaceId), eq(controlDaily.unitId, unitId), eq(controlDaily.date, date));
+  const before = await ctx.db.select().from(controlDaily).where(where).get();
+  if (isEmpty({ ...(before ?? {}), ...fields })) {
+    if (before) await ctx.db.batch([ctx.db.delete(controlDaily).where(where), auditInsert(ctx, "control_daily", before.id, "delete", before, null)]);
+    return null;
+  }
+  const id = before?.id ?? newId();
+  const write = ctx.db
+    .insert(controlDaily)
+    .values({ id, workspaceId: ctx.workspaceId, unitId, date, ...fields, updatedBy: ctx.userId })
+    .onConflictDoUpdate({
+      target: [controlDaily.workspaceId, controlDaily.unitId, controlDaily.date],
+      set: { ...fields, updatedBy: ctx.userId, updatedAt: Date.now() },
+    });
+  if (audit) {
+    const log = before
+      ? auditInsert(ctx, "control_daily", id, "update", pick(before, fields), fields)
+      : auditInsert(ctx, "control_daily", id, "create", null, { unitId, date, ...fields });
+    await ctx.db.batch([write, log]);
+  } else await write;
+  return serialize((await ctx.db.select().from(controlDaily).where(where).get())!);
+}
+
+/** O mesmo para o fechamento do mês: o campo preenchido substitui a soma dos dias. */
+export async function saveClosing(ctx: RequestContext, unitId: string, month: string, fields: Fields, audit = true) {
+  const where = and(eq(controlMonthly.workspaceId, ctx.workspaceId), eq(controlMonthly.unitId, unitId), eq(controlMonthly.month, month));
+  const before = await ctx.db.select().from(controlMonthly).where(where).get();
+  if (isEmpty({ ...(before ?? {}), ...fields })) {
+    if (before) await ctx.db.batch([ctx.db.delete(controlMonthly).where(where), auditInsert(ctx, "control_monthly", before.id, "delete", before, null)]);
+    return null;
+  }
+  const id = before?.id ?? newId();
+  const write = ctx.db
+    .insert(controlMonthly)
+    .values({ id, workspaceId: ctx.workspaceId, unitId, month, ...fields, updatedBy: ctx.userId })
+    .onConflictDoUpdate({
+      target: [controlMonthly.workspaceId, controlMonthly.unitId, controlMonthly.month],
+      set: { ...fields, updatedBy: ctx.userId, updatedAt: Date.now() },
+    });
+  if (audit) {
+    const log = before
+      ? auditInsert(ctx, "control_monthly", id, "update", pick(before, fields), fields)
+      : auditInsert(ctx, "control_monthly", id, "create", null, { unitId, month, ...fields });
+    await ctx.db.batch([write, log]);
+  } else await write;
+  return serialize((await ctx.db.select().from(controlMonthly).where(where).get())!);
+}
+
+/** Foto do mês vinda do Pacto (inadimplência e grupo de risco): sobrescreve os campos enviados. */
+export async function saveIndicators(ctx: RequestContext, input: IndicatorInput) {
+  const { unitId, month, ...fields } = input;
+  await ctx.db
+    .insert(controlIndicators)
+    .values({ id: newId(), workspaceId: ctx.workspaceId, unitId, month, ...fields })
+    .onConflictDoUpdate({
+      target: [controlIndicators.workspaceId, controlIndicators.unitId, controlIndicators.month],
+      set: { ...fields, updatedAt: Date.now() },
+    });
+}
+
+/** Grava tudo o que o agente mandou. Unidades de outro workspace são recusadas antes de gravar. */
+export async function importAgentData(ctx: RequestContext, body: AgentImport) {
+  const owned = new Set(
+    (await ctx.db.select({ id: controlUnits.id }).from(controlUnits).where(eq(controlUnits.workspaceId, ctx.workspaceId))).map((u) => u.id),
+  );
+  const all = [...(body.days ?? []), ...(body.closings ?? []), ...(body.indicators ?? [])];
+  const bad = all.find((r) => !owned.has(r.unitId));
+  if (bad) throw new ValidationError([{ path: "unitId", message: `unidade não encontrada: ${bad.unitId}` }]);
+  for (const { unitId, date, ...fields } of body.days ?? []) await saveDaily(ctx, unitId, date, fields, false);
+  for (const { unitId, month, ...fields } of body.closings ?? []) await saveClosing(ctx, unitId, month, fields, false);
+  for (const ind of body.indicators ?? []) await saveIndicators(ctx, ind);
+  const counts = { days: body.days?.length ?? 0, closings: body.closings?.length ?? 0, indicators: body.indicators?.length ?? 0 };
+  await ctx.db.batch([
+    ctx.db
+      .insert(controlAgent)
+      .values({ workspaceId: ctx.workspaceId, lastRunAt: Date.now(), lastRunSummary: body.summary ?? null })
+      .onConflictDoUpdate({ target: controlAgent.workspaceId, set: { lastRunAt: Date.now(), lastRunSummary: body.summary ?? null, updatedAt: Date.now() } }),
+    auditInsert(ctx, "control_import", ctx.workspaceId, "update", null, counts),
+  ]);
+  return counts;
+}
+
+/** Acha o workspace e a pessoa pela chave do agente (Authorization: Bearer ...). */
+export async function agentContext(db: RequestContext["db"], key: string): Promise<Omit<RequestContext, "timezone" | "role"> | null> {
+  if (!key || key.length < 20) return null;
+  const row = await db.query.controlAgent.findFirst({ where: eq(controlAgent.keyHash, await sha256(key)) });
+  if (!row?.createdBy) return null;
+  return { db, workspaceId: row.workspaceId, userId: row.createdBy };
 }
 
 export function registerControl(api: Hono<AppEnv>) {
@@ -338,35 +509,7 @@ export function registerControl(api: Hono<AppEnv>) {
     const ctx = c.get("ctx");
     const { unitId, date, ...fields } = await parseBody(c, dailyPut);
     await ensureRef(ctx, controlUnits, unitId, "unitId");
-    const where = and(eq(controlDaily.workspaceId, ctx.workspaceId), eq(controlDaily.unitId, unitId), eq(controlDaily.date, date));
-    const before = await ctx.db.select().from(controlDaily).where(where).get();
-    const merged = { ...(before ?? {}), ...fields };
-    if (isEmpty(merged)) {
-      if (before) await ctx.db.batch([ctx.db.delete(controlDaily).where(where), auditInsert(ctx, "control_daily", before.id, "delete", before, null)]);
-      return c.json(null);
-    }
-    if (before) {
-      await ctx.db.batch([
-        ctx.db
-          .update(controlDaily)
-          .set({ ...fields, updatedBy: ctx.userId, updatedAt: Date.now() })
-          .where(where),
-        auditInsert(ctx, "control_daily", before.id, "update", pick(before, fields), fields),
-      ]);
-    } else {
-      const id = newId();
-      await ctx.db.batch([
-        ctx.db
-          .insert(controlDaily)
-          .values({ id, workspaceId: ctx.workspaceId, unitId, date, ...fields, updatedBy: ctx.userId })
-          .onConflictDoUpdate({
-            target: [controlDaily.workspaceId, controlDaily.unitId, controlDaily.date],
-            set: { ...fields, updatedBy: ctx.userId, updatedAt: Date.now() },
-          }),
-        auditInsert(ctx, "control_daily", id, "create", null, { unitId, date, ...fields }),
-      ]);
-    }
-    return c.json(serialize((await ctx.db.select().from(controlDaily).where(where).get())!));
+    return c.json(await saveDaily(ctx, unitId, date, fields));
   });
 
   // ---------- Fechamento mensal (opcional) ----------
@@ -394,35 +537,46 @@ export function registerControl(api: Hono<AppEnv>) {
     const ctx = c.get("ctx");
     const { unitId, month, ...fields } = await parseBody(c, monthlyPut);
     await ensureRef(ctx, controlUnits, unitId, "unitId");
-    const where = and(eq(controlMonthly.workspaceId, ctx.workspaceId), eq(controlMonthly.unitId, unitId), eq(controlMonthly.month, month));
-    const before = await ctx.db.select().from(controlMonthly).where(where).get();
-    const merged = { ...(before ?? {}), ...fields };
-    if (isEmpty(merged)) {
-      if (before) await ctx.db.batch([ctx.db.delete(controlMonthly).where(where), auditInsert(ctx, "control_monthly", before.id, "delete", before, null)]);
-      return c.json(null);
-    }
-    if (before) {
-      await ctx.db.batch([
-        ctx.db
-          .update(controlMonthly)
-          .set({ ...fields, updatedBy: ctx.userId, updatedAt: Date.now() })
-          .where(where),
-        auditInsert(ctx, "control_monthly", before.id, "update", pick(before, fields), fields),
-      ]);
-    } else {
-      const id = newId();
-      await ctx.db.batch([
-        ctx.db
-          .insert(controlMonthly)
-          .values({ id, workspaceId: ctx.workspaceId, unitId, month, ...fields, updatedBy: ctx.userId })
-          .onConflictDoUpdate({
-            target: [controlMonthly.workspaceId, controlMonthly.unitId, controlMonthly.month],
-            set: { ...fields, updatedBy: ctx.userId, updatedAt: Date.now() },
-          }),
-        auditInsert(ctx, "control_monthly", id, "create", null, { unitId, month, ...fields }),
-      ]);
-    }
-    return c.json(serialize((await ctx.db.select().from(controlMonthly).where(where).get())!));
+    return c.json(await saveClosing(ctx, unitId, month, fields));
+  });
+
+  // ---------- Agente do Pacto ----------
+
+  api.get("/control/agent", async (c) => {
+    const ctx = c.get("ctx");
+    const row = await ctx.db.query.controlAgent.findFirst({ where: eq(controlAgent.workspaceId, ctx.workspaceId) });
+    return c.json({
+      hasKey: !!row?.keyHash,
+      keyHint: row?.keyHint ?? null,
+      lastRunAt: row?.lastRunAt ? new Date(row.lastRunAt).toISOString() : null,
+      lastRunSummary: row?.lastRunSummary ?? null,
+    });
+  });
+
+  /** Gera (ou troca) a chave do agente. Ela aparece só nesta resposta; o banco guarda o hash. */
+  api.post("/control/agent/key", async (c) => {
+    const ctx = c.get("ctx");
+    requireRole(ctx, "owner", "admin");
+    const key = `ctl_${randomToken(24)}`;
+    const values = { keyHash: await sha256(key), keyHint: key.slice(-4), createdBy: ctx.userId };
+    await ctx.db.batch([
+      ctx.db
+        .insert(controlAgent)
+        .values({ workspaceId: ctx.workspaceId, ...values })
+        .onConflictDoUpdate({ target: controlAgent.workspaceId, set: { ...values, updatedAt: Date.now() } }),
+      auditInsert(ctx, "control_agent", ctx.workspaceId, "update", null, { keyHint: values.keyHint }),
+    ]);
+    return c.json({ key, keyHint: values.keyHint });
+  });
+
+  api.delete("/control/agent/key", async (c) => {
+    const ctx = c.get("ctx");
+    requireRole(ctx, "owner", "admin");
+    await ctx.db.batch([
+      ctx.db.update(controlAgent).set({ keyHash: null, keyHint: null, updatedAt: Date.now() }).where(eq(controlAgent.workspaceId, ctx.workspaceId)),
+      auditInsert(ctx, "control_agent", ctx.workspaceId, "delete", null, null),
+    ]);
+    return c.body(null, 204);
   });
 
   // ---------- Controle anual ----------
@@ -432,7 +586,7 @@ export function registerControl(api: Hono<AppEnv>) {
     const ctx = c.get("ctx");
     const year = yearParam(c.req.query("year"));
     const unitId = c.req.query("unitId");
-    const [unitRows, firsts, daily, monthly] = await ctx.db.batch([
+    const [unitRows, firsts, daily, monthly, indicators] = await ctx.db.batch([
       ctx.db
         .select({ id: controlUnits.id, name: controlUnits.name, active: controlUnits.active, revenueGoal: controlUnits.revenueGoal, createdAt: controlUnits.createdAt })
         .from(controlUnits)
@@ -465,6 +619,17 @@ export function registerControl(api: Hono<AppEnv>) {
             unitId ? eq(controlMonthly.unitId, unitId) : undefined,
           ),
         ),
+      ctx.db
+        .select()
+        .from(controlIndicators)
+        .where(
+          and(
+            eq(controlIndicators.workspaceId, ctx.workspaceId),
+            gte(controlIndicators.month, `${year}-01`),
+            lte(controlIndicators.month, `${year}-12`),
+            unitId ? eq(controlIndicators.unitId, unitId) : undefined,
+          ),
+        ),
     ]);
     if (unitId && unitRows.length === 0) notFound();
     const dateFmt = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.timezone, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -473,6 +638,6 @@ export function registerControl(api: Hono<AppEnv>) {
       const first = firsts.find((f) => f.unitId === u.id)?.first;
       return { ...u, since: first && first < created ? first : created };
     });
-    return c.json(buildSummary(year, units, daily, monthly, todayLocal(ctx)));
+    return c.json(buildSummary(year, units, daily, monthly, todayLocal(ctx), indicators));
   });
 }

@@ -88,3 +88,90 @@ describe("regras do resumo", () => {
     expect(s.pending[1].months[9].expected).toBe(0);
   });
 });
+
+describe("agente do Pacto", () => {
+  it("grava dias, fechamentos e indicadores com a chave, e o resumo mostra inadimplência e risco", async () => {
+    const u = await makeUser();
+    const other = await makeUser();
+    const unit = await json(
+      await call(u, "POST", "/api/control/units", { name: "São Bernardo", pactoKey: "1D408DA87E4C838F8915BE22BC56387C", pactoUnitId: 4 }),
+    );
+    expect(unit).toMatchObject({ pactoKey: "1d408da87e4c838f8915be22bc56387c", pactoUnitId: 4 });
+    expect((await call(u, "PATCH", `/api/control/units/${unit.id}`, { pactoKey: "xyz" })).status).toBe(400);
+    const foreign = await json(await call(other, "POST", "/api/control/units", { name: "Outra" }));
+
+    // Sem chave, nada.
+    expect((await call(null, "GET", "/integrations/pacto/control/units")).status).toBe(401);
+    expect(await json(await call(u, "GET", "/api/control/agent"))).toMatchObject({ hasKey: false, lastRunAt: null });
+
+    const { key } = await json(await call(u, "POST", "/api/control/agent/key", {}));
+    expect(key).toMatch(/^ctl_/);
+    const auth = { authorization: `Bearer ${key}` };
+    const units = await json(await call(null, "GET", "/integrations/pacto/control/units", undefined, auth));
+    expect(units).toEqual([expect.objectContaining({ id: unit.id, pactoKey: "1d408da87e4c838f8915be22bc56387c", pactoUnitId: 4 })]);
+
+    // Unidade de outro workspace é recusada e nada é gravado.
+    const bad = await call(null, "POST", "/integrations/pacto/control/import", { days: [{ unitId: foreign.id, date: "2026-12-01", wellhubVisits: 1 }] }, auth);
+    expect(bad.status).toBe(400);
+
+    await call(u, "PUT", "/api/control/entries", { unitId: unit.id, date: "2026-12-01", students: 500 });
+    const ok = await call(
+      null,
+      "POST",
+      "/integrations/pacto/control/import",
+      {
+        days: [
+          { unitId: unit.id, date: "2026-12-01", plansRevenue: 739, wellhubVisits: 30, totalpassVisits: 6 },
+          { unitId: unit.id, date: "2026-12-02", wellhubVisits: 34, totalpassVisits: 6 },
+        ],
+        closings: [{ unitId: unit.id, month: "2026-11", plansRevenue: 85000 }],
+        indicators: [
+          { unitId: unit.id, month: "2026-12", asOf: "2026-12-17", expectedValue: 50000, receivedValue: 47000, delinquencyValue: 3000, delinquentStudents: 20, riskTotal: 230, riskBase: 561, riskLow: 81, riskHigh: 124, riskVeryHigh: 25 },
+        ],
+        summary: "6 unidades atualizadas",
+      },
+      auth,
+    );
+    expect(ok.status).toBe(200);
+    expect(await json(ok)).toMatchObject({ days: 2, closings: 1, indicators: 1 });
+
+    // O que já estava no dia fica; o agente só preenche os campos que mandou.
+    const days = await json(await call(u, "GET", "/api/control/entries?from=2026-12-01&to=2026-12-31"));
+    expect(days[0]).toMatchObject({ students: 500, plansRevenue: 739, wellhubVisits: 30 });
+
+    const s = await json(await call(u, "GET", "/api/control/summary?year=2026"));
+    expect(s.months[11]).toMatchObject({ delinquencyValue: 3000, expectedValue: 50000, receivedValue: 47000, delinquentStudents: 20, riskTotal: 230, wellhubVisits: 64, visitsTotal: 76 });
+    expect(s.months[11].delinquencyPct).toBeCloseTo(0.06);
+    expect(s.months[11].riskPct).toBeCloseTo(230 / 561);
+    expect(s.months[10].plansRevenue).toBe(85000);
+    expect(s.total.riskTotal).toBe(230);
+
+    // Reenviar a foto do mês sobrescreve.
+    await call(null, "POST", "/integrations/pacto/control/import", { indicators: [{ unitId: unit.id, month: "2026-12", riskTotal: 200 }] }, auth);
+    expect((await json(await call(u, "GET", "/api/control/summary?year=2026"))).months[11].riskTotal).toBe(200);
+
+    const status = await json(await call(u, "GET", "/api/control/agent"));
+    expect(status).toMatchObject({ hasKey: true, keyHint: key.slice(-4), lastRunSummary: null });
+    expect(status.lastRunAt).toBeTruthy();
+
+    // Chave trocada: a antiga para de funcionar. Membro comum não gera chave.
+    const { key: key2 } = await json(await call(u, "POST", "/api/control/agent/key", {}));
+    expect((await call(null, "GET", "/integrations/pacto/control/units", undefined, auth)).status).toBe(401);
+    expect((await call(null, "GET", "/integrations/pacto/control/units", undefined, { authorization: `Bearer ${key2}` })).status).toBe(200);
+    const member = await makeUser({ workspaceId: u.workspaceId, role: "member" });
+    expect((await call(member, "POST", "/api/control/agent/key", {})).status).toBe(403);
+    expect((await call(u, "DELETE", "/api/control/agent/key")).status).toBe(204);
+    expect((await call(null, "GET", "/integrations/pacto/control/units", undefined, { authorization: `Bearer ${key2}` })).status).toBe(401);
+  });
+});
+
+describe("matrículas do Pacto", () => {
+  it("entram no total quando os três tipos estão vazios", () => {
+    const units = [{ id: "a", name: "A", active: true, revenueGoal: null }, { id: "b", name: "B", active: true, revenueGoal: null }];
+    const s = buildSummary(2026, units, [], [
+      { unitId: "a", month: "2026-03", enrollPacto: 40, cancellations: 30 },
+      { unitId: "b", month: "2026-03", enrollAnnual: 2, enrollMonthly: 3, enrollPacto: 99 },
+    ], "2026-12-17");
+    expect(s.months[2]).toMatchObject({ enrollPacto: 139, enrollTotal: 45, balance: 15 });
+  });
+});

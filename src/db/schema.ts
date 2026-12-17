@@ -700,6 +700,9 @@ export const controlUnits = sqliteTable(
     studentsGoal: integer(),
     note: text(),
     position: real().notNull().default(0),
+    /** Vínculo com o Pacto: chave da empresa (hex de 32) e código da unidade. Usado pelo agente que preenche os dados. */
+    pactoKey: text(),
+    pactoUnitId: integer(),
     ...timestamps,
   },
   (t) => [index("control_units_ws_idx").on(t.workspaceId, t.position)],
@@ -711,6 +714,8 @@ const controlMetrics = {
   enrollAnnual: integer(),
   enrollRecurring: integer(),
   enrollMonthly: integer(),
+  /** Matrículas + rematrículas do mês segundo o Pacto (sem separar por tipo de plano). */
+  enrollPacto: integer(),
   cancellations: integer(),
   plansRevenue: real(),
   totalpassVisits: integer(),
@@ -762,6 +767,55 @@ export const controlMonthly = sqliteTable(
   },
   (t) => [uniqueIndex("control_monthly_unit_month_idx").on(t.workspaceId, t.unitId, t.month)],
 );
+
+/**
+ * Indicadores do mês trazidos do Pacto pelo agente: inadimplência (BI de inadimplência do mês)
+ * e grupo de risco (foto dos últimos 15 dias). Cada execução sobrescreve a foto do mês.
+ */
+export const controlIndicators = sqliteTable(
+  "control_indicators",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    unitId: text()
+      .notNull()
+      .references(() => controlUnits.id, { onDelete: "cascade" }),
+    /** AAAA-MM. */
+    month: text().notNull(),
+    /** Previsão a receber, recebido e em aberto no mês (R$), e alunos inadimplentes. */
+    expectedValue: real(),
+    receivedValue: real(),
+    delinquencyValue: real(),
+    delinquentStudents: integer(),
+    /** Grupo de risco: total em risco, base analisada e faixas (baixo, alto, muito alto). */
+    riskTotal: integer(),
+    riskBase: integer(),
+    riskLow: integer(),
+    riskHigh: integer(),
+    riskVeryHigh: integer(),
+    /** Data (AAAA-MM-DD) a que a foto se refere. */
+    asOf: text(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("control_indicators_unit_month_idx").on(t.workspaceId, t.unitId, t.month)],
+);
+
+/** Chave do agente que preenche o controle (guardada só como hash) e o resumo da última execução. */
+export const controlAgent = sqliteTable("control_agent", {
+  workspaceId: text()
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  keyHash: text(),
+  /** Últimos 4 caracteres, para a tela mostrar qual chave está ativa. */
+  keyHint: text(),
+  /** Quem gerou a chave: os lançamentos do agente ficam no nome dessa pessoa. */
+  createdBy: text().references(() => users.id, { onDelete: "set null" }),
+  lastRunAt: integer(),
+  lastRunSummary: text(),
+  ...timestamps,
+});
 
 // ---------- Avaliador de campanhas (Meta Ads, somente leitura) ----------
 
