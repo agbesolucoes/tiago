@@ -1,6 +1,7 @@
-import { useMemo, useState, type DragEvent, type FormEvent } from "react";
+import { useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { api, qs } from "../api";
+import { Attachments, formatSize, uploadFile, useDriveReady } from "../components/Attachments";
 import { Icon } from "../components/Icon";
 import { Empty, ErrorNote, Field, Loading, Modal, PageHeader } from "../components/ui";
 import { useApp, useResource } from "../state";
@@ -227,8 +228,11 @@ export function NotesPage() {
                         <span className="task-title">{n.title}</span>
                         {n.body && <span className="note-body clamp-4">{n.body}</span>}
                       </button>
-                      {(n.projectId || n.eventId) && (
+                      {(n.projectId || n.eventId || !!n.attachmentCount) && (
                         <div className="kanban-meta">
+                          {!!n.attachmentCount && (
+                            <span className="chip" title={`${n.attachmentCount} anexo(s)`}><Icon name="paperclip" size={12} /> {n.attachmentCount}</span>
+                          )}
                           {n.projectId && <span className="chip"><Icon name="folder" size={12} /> {projectName(n.projectId)}</span>}
                           {n.eventId && meetings.get(n.eventId) && (
                             <span className="chip"><Icon name="calendar" size={12} /> {meetingLabel(meetings.get(n.eventId)!)}</span>
@@ -295,6 +299,11 @@ function NoteForm({
   const [eventId, setEventId] = useState(note?.eventId ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Anotação nova ainda não existe: os arquivos ficam na fila e sobem logo depois de criar.
+  const [pending, setPending] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const lastCount = useRef(note?.attachmentCount ?? 0);
+  const { drive, ready: driveReady } = useDriveReady();
 
   const meetingList = useMemo(() => [...meetings.values()].sort((a, b) => b.startAt.localeCompare(a.startAt)), [meetings]);
 
@@ -305,8 +314,24 @@ function NoteForm({
     try {
       const data = { title, body: body || null, color, projectId: projectId || null, eventId: eventId || null };
       if (note) await api.patch(`/api/board-notes/${note.id}`, { ...data, ...(column !== note.columnId && { columnId: column }) });
-      else await api.post("/api/board-notes", { ...data, columnId: column });
-      toast(note ? "Anotação salva." : "Anotação criada.");
+      else {
+        const created = await api.post<BoardNote>("/api/board-notes", { ...data, columnId: column });
+        let failed = 0;
+        for (const file of pending) {
+          try {
+            await uploadFile("note", created.id, file);
+          } catch (err) {
+            failed++;
+            toast(`${file.name}: ${(err as Error).message}`, "error");
+          }
+        }
+        if (failed) {
+          onSaved();
+          onClose();
+          return;
+        }
+      }
+      toast(note ? "Anotação salva." : pending.length ? "Anotação criada com os anexos." : "Anotação criada.");
       onSaved();
       onClose();
     } catch (err) {
@@ -344,7 +369,7 @@ function NoteForm({
             Cancelar
           </button>
           <button type="submit" form="note-form" className="btn btn-primary" disabled={saving}>
-            {saving ? "Salvando…" : "Salvar"}
+            {saving ? (pending.length ? "Enviando anexos…" : "Salvando…") : "Salvar"}
           </button>
         </>
       }
@@ -390,6 +415,57 @@ function NoteForm({
             </select>
           </Field>
         </div>
+        {note ? (
+          <Attachments kind="note" parentId={note.id} onChange={(n) => {
+            // Atualiza o clipe do cartão quando a quantidade de anexos muda.
+            if (n !== lastCount.current) onSaved();
+            lastCount.current = n;
+          }} />
+        ) : (
+          <div className="attachments">
+            <div className="attachments-head">
+              <span className="field-label">Anexos</span>
+              {driveReady && (
+                <div className="attachments-actions">
+                  <button type="button" className="btn btn-ghost small" onClick={() => fileInput.current?.click()}>
+                    <Icon name="paperclip" size={14} /> Anexar arquivos
+                  </button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      setPending((p) => [...p, ...files]);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+            {pending.length > 0 && (
+              <ul className="attachment-list attachment-pending">
+                {pending.map((f, i) => (
+                  <li key={`${f.name}-${i}`}>
+                    <Icon name="file" size={16} />
+                    <span className="grow">{f.name}</span>
+                    <span className="muted small">{formatSize(f.size)}</span>
+                    <button type="button" className="icon-btn small" onClick={() => setPending((p) => p.filter((_, j) => j !== i))} aria-label={`Tirar ${f.name}`}>
+                      <Icon name="x" size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {driveReady && pending.length === 0 && <p className="muted small">Os arquivos são enviados ao salvar e ficam na pasta Anotações da Central no seu Drive.</p>}
+            {drive && !driveReady && (
+              <p className="muted small">
+                {drive.connected ? "Conecte o Google de novo em Configurações e autorize o Drive para anexar arquivos." : "Conecte o Google em Configurações para anexar arquivos do Drive."}
+              </p>
+            )}
+          </div>
+        )}
       </form>
     </Modal>
   );

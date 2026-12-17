@@ -155,6 +155,8 @@ export interface BoardNote {
   projectId: string | null;
   eventId: string | null;
   position: number;
+  /** Quantos arquivos anexados (vem só no quadro). */
+  attachmentCount?: number;
   createdAt: string;
   updatedAt: string;
 }

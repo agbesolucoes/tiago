@@ -2,7 +2,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { attachmentParents, attachments, events, ideas, integrationAccounts, projects, tasks } from "../db/schema";
+import { attachmentParents, attachments, boardNotes, events, ideas, integrationAccounts, projects, tasks } from "../db/schema";
 import { DriveUnavailable, driveFor, ensureFolders, folderKeyFor, uploadToDrive } from "../integrations/drive";
 import { GoogleError, type DriveFile } from "../integrations/google-client";
 import { newId } from "../lib/crypto";
@@ -24,7 +24,7 @@ async function checkParent(ctx: RequestContext, kind: ParentKind, id: string | n
     return { taskHasProject: false };
   }
   if (!id) throw new ValidationError([{ path: "parentId", message: "obrigatório" }]);
-  const table = { project: projects, task: tasks, event: events, idea: ideas }[kind];
+  const table = { project: projects, task: tasks, event: events, idea: ideas, note: boardNotes }[kind];
   await ensureRef(ctx, table, id, "parentId");
   if (kind === "task") {
     const t = await ctx.db.query.tasks.findFirst({ where: eq(tasks.id, id) });

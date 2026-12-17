@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { boardNotes, events, noteColors, noteColumns, projects } from "../db/schema";
+import { attachments, boardNotes, events, noteColors, noteColumns, projects } from "../db/schema";
 import { newId } from "../lib/crypto";
 import type { AppEnv, RequestContext } from "./context";
 import { auditInsert, ensureRef, likePattern, notFound, parseBody, serialize } from "./helpers";
@@ -92,7 +92,14 @@ export function registerBoardNotes(api: Hono<AppEnv>) {
         .orderBy(asc(boardNotes.position), asc(boardNotes.createdAt))
         .limit(2000),
     ]);
-    return c.json({ columns: columns.map(serialize), notes: notes.map(serialize) });
+    // Quantos anexos cada cartão tem, para mostrar o clipe no quadro.
+    const counts = await ctx.db
+      .select({ id: attachments.parentId, n: sql<number>`count(*)` })
+      .from(attachments)
+      .where(and(eq(attachments.workspaceId, ctx.workspaceId), eq(attachments.parentKind, "note")))
+      .groupBy(attachments.parentId);
+    const byNote = new Map(counts.map((r) => [r.id, Number(r.n)]));
+    return c.json({ columns: columns.map(serialize), notes: notes.map((n) => ({ ...serialize(n), attachmentCount: byNote.get(n.id) ?? 0 })) });
   });
 
   // ---------- Colunas ----------
@@ -180,6 +187,8 @@ export function registerBoardNotes(api: Hono<AppEnv>) {
     const ctx = c.get("ctx");
     const before = await getNote(ctx, c.req.param("id"));
     await ctx.db.batch([
+      // Os arquivos continuam no Drive; só os vínculos saem junto com a anotação.
+      ctx.db.delete(attachments).where(and(eq(attachments.workspaceId, ctx.workspaceId), eq(attachments.parentKind, "note"), eq(attachments.parentId, before.id))),
       ctx.db.delete(boardNotes).where(and(eq(boardNotes.id, before.id), eq(boardNotes.workspaceId, ctx.workspaceId))),
       auditInsert(ctx, "board_note", before.id, "delete", before, null),
     ]);

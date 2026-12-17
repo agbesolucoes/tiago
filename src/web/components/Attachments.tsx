@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { api, ApiError, qs } from "../api";
 import { useApp, useResource } from "../state";
 import { Icon } from "./Icon";
@@ -19,16 +19,17 @@ interface DriveStatus {
   pickerEnabled?: boolean;
 }
 
-type Kind = "project" | "task" | "event" | "idea" | "general";
+export type AttachmentKind = "project" | "task" | "event" | "idea" | "general" | "note";
+type Kind = AttachmentKind;
 
-function formatSize(n: number | null) {
+export function formatSize(n: number | null) {
   if (!n) return "";
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-async function uploadFile(kind: Kind, parentId: string | null, file: File) {
+export async function uploadFile(kind: Kind, parentId: string | null, file: File) {
   let res: Response;
   try {
     res = await fetch(`/api/attachments/upload${qs({ parentKind: kind, parentId, name: file.name })}`, {
@@ -90,13 +91,26 @@ async function pickFromDrive(): Promise<string[]> {
   });
 }
 
-export function Attachments({ kind, parentId }: { kind: Kind; parentId: string | null }) {
+/** Situação do Google/Drive, para saber se dá para anexar. */
+export function useDriveReady() {
+  const drive = useResource<DriveStatus>("/api/integrations/google");
+  const ready = !!(drive.data?.connected && drive.data.status === "active" && drive.data.driveEnabled);
+  return { drive: drive.data, ready };
+}
+
+export function Attachments({ kind, parentId, onChange }: { kind: Kind; parentId: string | null; onChange?: (count: number) => void }) {
   const { toast } = useApp();
   const list = useResource<Attachment[]>(`/api/attachments${qs({ parentKind: kind, parentId })}`);
   const drive = useResource<DriveStatus>("/api/integrations/google");
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
   const ready = drive.data?.connected && drive.data.status === "active" && drive.data.driveEnabled;
+  const count = list.data?.length;
+  useEffect(() => {
+    if (count !== undefined) onChange?.(count);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count]);
 
   async function onFiles(files: FileList | null) {
     if (!files?.length) return;
@@ -139,8 +153,29 @@ export function Attachments({ kind, parentId }: { kind: Kind; parentId: string |
     }
   }
 
+  // Arrastar arquivos do computador para a área de anexos também envia.
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const dropProps = ready
+    ? {
+        onDragOver: (e: DragEvent) => {
+          if (!hasFiles(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setDropping(true);
+        },
+        onDragLeave: () => setDropping(false),
+        onDrop: (e: DragEvent) => {
+          if (!hasFiles(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setDropping(false);
+          if (!busy) onFiles(e.dataTransfer.files);
+        },
+      }
+    : {};
+
   return (
-    <div className="attachments">
+    <div className={`attachments${dropping ? " drop-target" : ""}`} {...dropProps}>
       <div className="attachments-head">
         <span className="field-label">Anexos</span>
         {ready && (
@@ -174,7 +209,7 @@ export function Attachments({ kind, parentId }: { kind: Kind; parentId: string |
           ))}
         </ul>
       )}
-      {list.data?.length === 0 && ready && <p className="muted small">Nenhum anexo. Os arquivos ficam na pasta da Central no seu Drive.</p>}
+      {list.data?.length === 0 && ready && <p className="muted small">Nenhum anexo. Envie ou arraste arquivos para cá; eles ficam na pasta da Central no seu Drive.</p>}
       {drive.data && !ready && (
         <p className="muted small">
           {drive.data.connected ? "Conecte o Google de novo em Configurações e autorize o Drive para anexar arquivos." : "Conecte o Google em Configurações para anexar arquivos do Drive."}
