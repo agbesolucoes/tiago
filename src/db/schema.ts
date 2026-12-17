@@ -329,6 +329,8 @@ export const calendars = sqliteTable(
     writable: integer({ mode: "boolean" }).notNull().default(false),
     selected: integer({ mode: "boolean" }).notNull().default(false),
     syncToken: text(),
+    /** Lembrete padrão da agenda no Google (minutos), usado nos eventos com "lembrete padrão". */
+    defaultReminderMinutes: integer(),
     ...timestamps,
   },
   (t) => [uniqueIndex("calendars_account_gid_idx").on(t.accountId, t.googleCalendarId)],

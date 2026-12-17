@@ -2,7 +2,7 @@ import type { GoogleEvent } from "../src/integrations/google-client";
 
 /** Google Calendar em memória, o suficiente para testar a sincronização. */
 export class FakeGoogle {
-  calendars = [
+  calendars: { id: string; summary: string; primary?: boolean; accessRole: string; defaultReminders?: { method: string; minutes: number }[] }[] = [
     { id: "primary@x.com", summary: "Pessoal", primary: true, accessRole: "owner" },
     { id: "trabalho@x.com", summary: "Trabalho", accessRole: "writer" },
     { id: "feriados@x.com", summary: "Feriados", accessRole: "reader" },

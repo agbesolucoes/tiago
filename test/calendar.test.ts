@@ -127,6 +127,40 @@ describe("Google → Central", () => {
   });
 });
 
+describe("lembretes dos eventos do Google", () => {
+  it("lembrete padrão usa o da agenda (ou 30 min); sem lembrete fica sem; dia inteiro padrão não avisa", async () => {
+    const u = await makeUser();
+    const primary = g.calendars.find((c) => c.primary)!;
+    primary.defaultReminders = [{ method: "popup", minutes: 10 }, { method: "email", minutes: 60 }];
+    const account = await connect(u);
+    expect((await primaryCal(account.id)).defaultReminderMinutes).toBe(10);
+    const t = (h: number) => ({ start: { dateTime: `2026-10-05T${h}:00:00-03:00` }, end: { dateTime: `2026-10-05T${h + 1}:00:00-03:00` } });
+    g.put("primary@x.com", { id: "r1", summary: "Padrão", ...t(10), reminders: { useDefault: true } });
+    g.put("primary@x.com", { id: "r2", summary: "Próprio", ...t(12), reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 45 }] } });
+    g.put("primary@x.com", { id: "r3", summary: "Nenhum", ...t(14), reminders: { useDefault: false } });
+    g.put("primary@x.com", { id: "r4", summary: "Dia todo", start: { date: "2026-10-06" }, end: { date: "2026-10-07" }, reminders: { useDefault: true } });
+    await syncCalendar(deps(), account, await primaryCal(account.id));
+    const by = Object.fromEntries((await localEvents(u.workspaceId)).map((r) => [r.title, r.reminderMinutes]));
+    expect(by).toEqual({ Padrão: 10, Próprio: 45, Nenhum: null, "Dia todo": null });
+
+    // Agenda sem lembrete padrão: 30 minutos.
+    primary.defaultReminders = [];
+    await refreshCalendarList(deps(), account);
+    g.put("primary@x.com", { id: "r5", summary: "Sem padrão", ...t(16) });
+    await syncCalendar(deps(), account, await primaryCal(account.id));
+    expect((await localEvents(u.workspaceId)).find((r) => r.title === "Sem padrão")!.reminderMinutes).toBe(30);
+  });
+
+  it("sync completo (agenda sem token) relê os lembretes padrão antes", async () => {
+    const u = await makeUser();
+    const account = await connect(u);
+    g.calendars.find((c) => c.primary)!.defaultReminders = [{ method: "popup", minutes: 20 }];
+    g.put("primary@x.com", { id: "s1", summary: "Evento", start: { dateTime: "2026-10-05T14:00:00Z" }, end: { dateTime: "2026-10-05T15:00:00Z" } });
+    await syncWorkspace(deps(), u.workspaceId);
+    expect((await localEvents(u.workspaceId))[0].reminderMinutes).toBe(20);
+  });
+});
+
 describe("Central → Google", () => {
   it("compromisso criado vai para o Google com id idempotente e volta sem duplicar", async () => {
     const u = await makeUser();
