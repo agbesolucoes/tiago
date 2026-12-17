@@ -652,3 +652,54 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .seo-ai-offer p { margin: 0.25rem 0 0; }
 .seo-ai .loading { justify-content: flex-start; padding: 0.5rem 0; }
 @media (max-width: 760px) { .seo-ai-offer { flex-direction: column; align-items: stretch; } }
+
+/* ---------- Controle anual (planilha) ---------- */
+.control-tabs { margin-bottom: 1rem; }
+.control-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-bottom: 0.5rem; }
+.control-nav { display: inline-flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.control-nav select, .control-nav input { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--radius-sm); padding: 0.4rem 0.6rem; min-height: 38px; font: inherit; }
+.year-label { min-width: 3.2rem; text-align: center; }
+.control-help { margin: 0 0 0.75rem; max-width: 70rem; }
+.control-sub { font-size: 1.05rem; margin: 1.5rem 0 0.6rem; }
+.control-add { margin-top: 0.75rem; }
+.row-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; margin: 0.75rem 0; }
+.sheet-wrap { overflow: auto; max-height: 75vh; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.sheet { border-collapse: separate; border-spacing: 0; font-size: 0.86rem; font-variant-numeric: tabular-nums; min-width: 100%; }
+.sheet th, .sheet td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 0; text-align: right; white-space: nowrap; }
+.sheet thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); color: var(--muted); font-weight: 600; font-size: 0.78rem; padding: 0.45rem 0.5rem; white-space: normal; min-width: 5.5rem; vertical-align: bottom; text-align: center; }
+.sheet .sticky-col { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; padding: 0.35rem 0.6rem; font-weight: 600; min-width: 9rem; }
+.sheet thead .sticky-col { z-index: 3; background: var(--surface-2); }
+.sheet td { padding: 0.3rem 0.5rem; }
+.sheet td:has(> .cell-input) { padding: 0; }
+.sheet td.calc, .sheet th.calc { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.sheet td.na { color: var(--muted); text-align: center; background: var(--surface-2); }
+.sheet td.status { text-align: left; font-weight: 600; font-size: 0.8rem; }
+.sheet td.status.ok { color: var(--ok); }
+.sheet td.status.warn { color: var(--warn); }
+.sheet td.center { text-align: center; }
+.sheet tfoot th, .sheet tfoot td { position: sticky; bottom: 0; background: var(--surface-2); font-weight: 700; border-top: 2px solid var(--border); }
+.sheet tr.muted-row th, .sheet tr.muted-row .cell-input { color: var(--muted); }
+.cell-input { width: 100%; min-width: 5.5rem; border: 0; background: transparent; color: var(--text); font: inherit; text-align: right; padding: 0.4rem 0.5rem; min-height: 34px; border-radius: 0; }
+.cell-input.note { text-align: left; min-width: 12rem; }
+.cell-input.name { text-align: left; font-weight: 600; min-width: 11rem; padding: 0.3rem 0; }
+.cell-input:hover { background: var(--surface-2); }
+.cell-input:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--surface); }
+.cell-input.saving { background: var(--accent-soft); }
+.cell-input.error { background: var(--danger-soft); color: var(--danger); }
+.today-mark { color: var(--accent); }
+.sheet.annual tr.group-row th { background: var(--surface-2); color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; padding: 0.35rem 0.6rem; }
+.sheet.annual tr.strong-row th, .sheet.annual tr.strong-row td { font-weight: 700; }
+.sheet.annual td.neg { color: var(--danger); }
+.sheet.annual thead th.now { color: var(--accent); }
+.sheet.annual .sticky-col { min-width: 13rem; }
+.sheet.pending td { text-align: center; }
+.sheet.pending td.ok { color: var(--ok); background: var(--ok-soft); }
+.sheet.pending td.warn { color: var(--warn); background: var(--warn-soft); }
+.sheet.pending td.bad { color: var(--danger); background: var(--danger-soft); }
+@media (max-width: 760px) {
+  .sheet .sticky-col { min-width: 7rem; max-width: 9rem; white-space: normal; }
+  .sheet.annual .sticky-col { min-width: 9rem; }
+  .sheet-wrap { max-height: 65vh; }
+}
+.sheet.annual thead th, .sheet.pending thead th { min-width: 4.6rem; }
+.control-bar .segmented button { white-space: nowrap; }

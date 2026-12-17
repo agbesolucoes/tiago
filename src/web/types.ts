@@ -163,3 +163,78 @@ export interface NoteBoard {
   columns: NoteColumn[];
   notes: BoardNote[];
 }
+
+// ---------- Controle anual ----------
+
+export const controlMetrics = [
+  "students",
+  "enrollAnnual",
+  "enrollRecurring",
+  "enrollMonthly",
+  "cancellations",
+  "plansRevenue",
+  "totalpassVisits",
+  "totalpassValue",
+  "wellhubVisits",
+  "wellhubValue",
+  "otherRevenue",
+  "expenses",
+] as const;
+export type ControlMetric = (typeof controlMetrics)[number];
+export type ControlValues = Partial<Record<ControlMetric, number | null>> & { note?: string | null };
+
+export interface ControlUnit {
+  id: string;
+  name: string;
+  active: boolean;
+  partners: boolean;
+  revenueGoal: number | null;
+  enrollmentGoal: number | null;
+  studentsGoal: number | null;
+  note: string | null;
+  position: number;
+}
+
+export interface ControlDaily extends ControlValues {
+  id: string;
+  unitId: string;
+  date: string;
+}
+
+export interface ControlMonthly extends ControlValues {
+  id: string;
+  unitId: string;
+  month: string;
+}
+
+export type ControlIndicator =
+  | "students"
+  | "enrollAnnual"
+  | "enrollRecurring"
+  | "enrollMonthly"
+  | "enrollTotal"
+  | "cancellations"
+  | "balance"
+  | "totalpassVisits"
+  | "wellhubVisits"
+  | "visitsTotal"
+  | "plansRevenue"
+  | "totalpassValue"
+  | "wellhubValue"
+  | "otherRevenue"
+  | "revenue"
+  | "expenses"
+  | "result"
+  | "margin"
+  | "revenueGoal"
+  | "goalPct"
+  | "revenuePerStudent";
+export type ControlColumn = Record<ControlIndicator, number | null>;
+
+export interface ControlSummary {
+  year: number;
+  months: ControlColumn[];
+  total: ControlColumn;
+  average: ControlColumn;
+  pending: { unitId: string; name: string; months: { entered: number; expected: number }[] }[];
+}

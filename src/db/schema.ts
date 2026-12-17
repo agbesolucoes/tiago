@@ -680,3 +680,85 @@ export const seoAudits = sqliteTable(
   },
   (t) => [index("seo_audits_ws_idx").on(t.workspaceId, t.createdAt)],
 );
+
+// ---------- Controle anual (lançamentos diários por unidade) ----------
+
+/** Unidade controlada (ex.: academia da rede). Desativar em vez de apagar mantém o histórico. */
+export const controlUnits = sqliteTable(
+  "control_units",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    active: integer({ mode: "boolean" }).notNull().default(true),
+    /** Trabalha com TotalPass e Wellhub? Sem eles, essas colunas não contam para o dia ficar completo. */
+    partners: integer({ mode: "boolean" }).notNull().default(true),
+    revenueGoal: real(),
+    enrollmentGoal: integer(),
+    studentsGoal: integer(),
+    note: text(),
+    position: real().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("control_units_ws_idx").on(t.workspaceId, t.position)],
+);
+
+/** Campos numéricos lançados por dia (e, opcionalmente, no fechamento do mês). Vazio = ainda não apurado. */
+const controlMetrics = {
+  students: integer(),
+  enrollAnnual: integer(),
+  enrollRecurring: integer(),
+  enrollMonthly: integer(),
+  cancellations: integer(),
+  plansRevenue: real(),
+  totalpassVisits: integer(),
+  totalpassValue: real(),
+  wellhubVisits: integer(),
+  wellhubValue: real(),
+  otherRevenue: real(),
+  expenses: real(),
+};
+
+/** Lançamento diário: uma linha por unidade e por dia. */
+export const controlDaily = sqliteTable(
+  "control_daily",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    unitId: text()
+      .notNull()
+      .references(() => controlUnits.id, { onDelete: "cascade" }),
+    /** Data local, AAAA-MM-DD. */
+    date: text().notNull(),
+    ...controlMetrics,
+    note: text(),
+    updatedBy: text().references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("control_daily_unit_date_idx").on(t.workspaceId, t.unitId, t.date), index("control_daily_ws_date_idx").on(t.workspaceId, t.date)],
+);
+
+/** Fechamento mensal opcional: o campo preenchido aqui substitui a soma dos dias daquele mês. */
+export const controlMonthly = sqliteTable(
+  "control_monthly",
+  {
+    id: text().primaryKey(),
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    unitId: text()
+      .notNull()
+      .references(() => controlUnits.id, { onDelete: "cascade" }),
+    /** AAAA-MM. */
+    month: text().notNull(),
+    ...controlMetrics,
+    note: text(),
+    updatedBy: text().references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("control_monthly_unit_month_idx").on(t.workspaceId, t.unitId, t.month)],
+);
