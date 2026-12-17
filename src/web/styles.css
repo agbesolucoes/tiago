@@ -421,6 +421,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .attachments-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .attachments-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
 .attachments p { margin: 0; }
+.attachments.drop-target { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 6px; }
+.attachment-pending li { color: var(--text); }
+.attachment-pending .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
 .attachment-list li { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); }
 .attachment-list a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }

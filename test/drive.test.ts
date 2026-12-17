@@ -44,11 +44,11 @@ describe("pastas no Drive", () => {
     await connect(u);
     const first = await json(await call(u, "POST", "/api/attachments/folders", {}));
     const names = [...g.files.values()].map((f) => f.name).sort();
-    expect(names).toEqual(["Central de Organização", "Compromissos", "Documentos gerais", "Ideias", "Projetos"]);
+    expect(names).toEqual(["Anotações", "Central de Organização", "Compromissos", "Documentos gerais", "Ideias", "Projetos"]);
     expect(first.rootUrl).toBe(`https://drive.google.com/drive/folders/${first.folders.root}`);
 
     await call(u, "POST", "/api/attachments/folders", {});
-    expect(g.files.size).toBe(5);
+    expect(g.files.size).toBe(6);
 
     g.files.get(first.folders.root)!.trashed = true;
     const again = await json(await call(u, "POST", "/api/attachments/folders", {}));
@@ -80,6 +80,32 @@ describe("anexos", () => {
 
     const general = await json(await upload(u, "parentKind=general&name=contrato.txt", "x"));
     expect(g.files.get(general.driveFileId)!.parents).toEqual([folders.general]);
+  });
+
+  it("anexa arquivos em anotações do quadro, conta no quadro e solta o vínculo ao excluir", async () => {
+    const u = await makeUser();
+    await connect(u);
+    const board = await json(await call(u, "GET", "/api/note-board"));
+    const note = await json(await call(u, "POST", "/api/board-notes", { columnId: board.columns[0].id, title: "Reunião fornecedor" }));
+
+    const res = await upload(u, `parentKind=note&parentId=${note.id}&name=proposta.pdf`, "%PDF", "application/pdf");
+    expect(res.status).toBe(201);
+    const att = await json(res);
+    const folders = (await db().query.integrationAccounts.findFirst({ where: eq(integrationAccounts.workspaceId, u.workspaceId) }))!.driveFolders!;
+    expect(g.files.get(att.driveFileId)!.parents).toEqual([folders.note]); // pasta "Anotações"
+
+    const after = await json(await call(u, "GET", "/api/note-board"));
+    expect(after.notes.find((n: any) => n.id === note.id).attachmentCount).toBe(1);
+
+    // Anotação de outra pessoa não aceita anexo.
+    const other = await makeUser();
+    const ob = await json(await call(other, "GET", "/api/note-board"));
+    const foreign = await json(await call(other, "POST", "/api/board-notes", { columnId: ob.columns[0].id, title: "Alheia" }));
+    expect((await upload(u, `parentKind=note&parentId=${foreign.id}&name=a.txt`, "x")).status).toBe(400);
+
+    expect((await call(u, "DELETE", `/api/board-notes/${note.id}`)).status).toBe(204);
+    expect(await db().select().from(attachments).where(eq(attachments.workspaceId, u.workspaceId))).toHaveLength(0);
+    expect(g.files.get(att.driveFileId)!.trashed).toBeFalsy(); // o arquivo continua no Drive
   });
 
   it("falha do Drive não grava vínculo", async () => {

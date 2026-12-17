@@ -7,7 +7,7 @@ import { DriveClient, GoogleError, googleFetch, type DriveFile } from "./google-
 type Account = typeof integrationAccounts.$inferSelect;
 
 export const ROOT_FOLDER = "Central de Organização";
-export const SUBFOLDERS = { project: "Projetos", event: "Compromissos", idea: "Ideias", general: "Documentos gerais" } as const;
+export const SUBFOLDERS = { project: "Projetos", event: "Compromissos", idea: "Ideias", general: "Documentos gerais", note: "Anotações" } as const;
 type FolderKey = keyof typeof SUBFOLDERS;
 
 export const driveEnabled = (account: Account) => account.scopes.split(" ").includes(DRIVE_SCOPE);
@@ -63,6 +63,7 @@ export function folderKeyFor(parentKind: string, taskHasProject = false): Folder
   if (parentKind === "project" || (parentKind === "task" && taskHasProject)) return "project";
   if (parentKind === "event") return "event";
   if (parentKind === "idea") return "idea";
+  if (parentKind === "note") return "note";
   return "general";
 }
 

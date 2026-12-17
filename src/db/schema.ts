@@ -362,7 +362,7 @@ export const syncJobs = sqliteTable(
 
 // ---------- Drive e reuniões ----------
 
-export const attachmentParents = ["project", "task", "event", "idea", "general"] as const;
+export const attachmentParents = ["project", "task", "event", "idea", "general", "note"] as const;
 
 /** Arquivo no Drive vinculado a um registro. A Central nunca altera o compartilhamento (ACL). */
 export const attachments = sqliteTable(
