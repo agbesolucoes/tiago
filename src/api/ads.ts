@@ -13,6 +13,7 @@ import {
   saveToken,
   startReport,
 } from "../integrations/ads-evaluator";
+import { importReport } from "../integrations/ads-import";
 import { MetaError } from "../integrations/meta-ads";
 import { newId } from "../lib/crypto";
 import { toIso } from "../lib/time";
@@ -49,6 +50,34 @@ const evalPatch = z.strictObject({
   title: text(200).min(1).optional(),
   diagnosis: text(4000).nullable().optional(),
   recommendation: text(4000).nullable().optional(),
+});
+const num = z.number().finite().min(0).max(1e12);
+const opt = (max: number) => z.string().trim().max(max).nullable().optional();
+const fileRow = z.object({
+  account: z.string().trim().min(1).max(300),
+  accountId: opt(60),
+  campaign: z.string().trim().min(1).max(500),
+  campaignId: opt(60),
+  date,
+  spend: num,
+  impressions: num,
+  reach: num,
+  linkClicks: num,
+  results: num,
+  resultAction: opt(200),
+  resultLabel: opt(200),
+  delivery: opt(100),
+  objective: opt(100),
+  age: opt(40),
+  gender: opt(40),
+  region: opt(200),
+  platform: opt(100),
+  placement: opt(200),
+});
+const importBody = z.strictObject({
+  kind: z.enum(["diario", "semanal", "mensal"]).default("diario"),
+  files: z.array(z.string().trim().max(300)).max(10).default([]),
+  rows: z.array(fileRow).min(1, "o arquivo não tem linhas por dia").max(40_000, "arquivo grande demais: exporte um período menor"),
 });
 const routinePatch = z.strictObject({ active: z.boolean().optional(), hour: z.number().int().min(0).max(23).optional() });
 
@@ -191,6 +220,14 @@ export function registerAds(api: Hono<AppEnv>) {
     c.executionCtx.waitUntil(runReport(deps, id));
     const r = (await ctx.db.query.adsReports.findFirst({ where: eq(adsReports.id, id) }))!;
     return c.json(reportView(r, true), 202);
+  });
+
+  /** Relatório a partir do arquivo exportado do Gerenciador de Anúncios (a tela já manda as linhas lidas). */
+  api.post("/ads/imports", async (c) => {
+    const ctx = c.get("ctx");
+    const body = await parseBody(c, importBody);
+    const r = await importReport({ db: ctx.db, env: c.env }, ctx.workspaceId, ctx.timezone, body.kind, body.rows, body.files);
+    return c.json(r, 201);
   });
 
   api.delete("/ads/reports/:id", async (c) => {

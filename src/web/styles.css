@@ -755,6 +755,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ads-agenda li.today .ads-agenda-date { color: var(--accent); }
 .ads-agenda li.late .ads-agenda-date { color: var(--danger); }
 .ads-agenda-main { display: flex; flex-direction: column; min-width: 0; }
+.ads-import { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
+.ads-import-title { margin: 0; font-size: 0.95rem; }
+.ads-import p { margin: 0; }
+.ads-import input[type="file"] { font-size: 0.85rem; max-width: 100%; }
 .ads-guide summary { cursor: pointer; font-weight: 600; }
 .ads-guide ol { margin: 0.6rem 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; }
 .ads-token { max-width: 560px; }

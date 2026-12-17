@@ -4,6 +4,7 @@ import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import { Badge, Empty, ErrorNote, Field, Loading, Modal, PageHeader } from "../components/ui";
+import { readAdsFile, type AdsFileRow } from "../../lib/ads-file";
 import { useApp, useResource } from "../state";
 import { formatDue } from "../time";
 
@@ -128,7 +129,7 @@ export function CampaignsPage() {
   const reportParam = params.get("relatorio");
   const tab = (reportParam ? "relatorios" : (TABS.find((t) => t.id === params.get("aba"))?.id ?? null)) as Tab | null;
   const data = overview.data;
-  const shown: Tab = tab ?? (data && !data.connected ? "contas" : "avaliacoes");
+  const shown: Tab = tab ?? "avaliacoes";
   const setTab = (id: Tab) => setParams({ aba: id }, { replace: true });
 
   return (
@@ -187,7 +188,8 @@ function EvaluationsTab({ overview, onChange }: { overview: Overview; onChange: 
     <div className="ads-section">
       {!overview.connected && (
         <p className="card ads-hint">
-          A Meta ainda não está conectada. Abra a aba <strong>Contas e conexão</strong> e cole o token para as avaliações começarem a chegar sozinhas todo dia.
+          A Meta não está conectada. Você pode importar o relatório exportado do Gerenciador de Anúncios na aba <strong>Relatórios</strong> (grátis, sem conta de desenvolvedor), ou
+          conectar o token na aba <strong>Contas e conexão</strong> para as avaliações chegarem sozinhas todo dia.
         </p>
       )}
       <div className="ads-toolbar">
@@ -446,7 +448,8 @@ function ReportsTab({ overview, reportId, open, onChange }: { overview: Overview
             <Icon name="sync" size={16} /> Gerar agora
           </button>
         </div>
-        {!overview.connected && <p className="muted small">Conecte a Meta na aba Contas e conexão.</p>}
+        {!overview.connected && <p className="muted small">Sem conexão com a Meta: use a importação do arquivo abaixo.</p>}
+        <ImportCard onImported={(id) => (list.reload(), onChange(), open(id))} />
         <ErrorNote message={list.error} />
         {list.data && !list.data.length && <p className="muted small">Nenhum relatório ainda.</p>}
         <ul className="ads-report-items">
@@ -547,6 +550,89 @@ function ReportView({ id, onChange, onDeleted }: { id: string; onChange: () => v
         </div>
       )}
     </section>
+  );
+}
+
+function ImportCard({ onImported }: { onImported: (reportId: string) => void }) {
+  const { toast } = useApp();
+  const [files, setFiles] = useState<File[]>([]);
+  const [kind, setKind] = useState<"diario" | "semanal" | "mensal">("diario");
+  const [inputKey, setInputKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!files.length) return setError("Escolha o arquivo exportado.");
+    setBusy(true);
+    try {
+      const rows: AdsFileRow[] = [];
+      for (const f of files) {
+        try {
+          const r = await readAdsFile(f.name, new Uint8Array(await f.arrayBuffer()));
+          rows.push(...r.rows);
+        } catch (err) {
+          throw new Error(`${f.name}: ${(err as Error).message}`);
+        }
+      }
+      if (!rows.length) throw new Error("Nenhuma linha por dia no arquivo. No relatório, use Detalhamento → Tempo → Dia.");
+      const r = await api.post<{ id: string; evaluations: number; firstDate: string; lastDate: string }>("/api/ads/imports", {
+        kind,
+        files: files.map((f) => f.name),
+        rows,
+      });
+      toast(`Arquivo lido (${br(r.firstDate)} a ${br(r.lastDate)}): ${r.evaluations} orientação(ões).`);
+      setFiles([]);
+      setInputKey((k) => k + 1);
+      onImported(r.id);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="ads-import" onSubmit={submit}>
+      <h3 className="ads-import-title">Importar do Gerenciador de Anúncios</h3>
+      <p className="muted small">Sem conta de desenvolvedor: exporte o relatório em CSV ou Excel e envie aqui. Pode mandar mais de um arquivo (campanhas e públicos).</p>
+      <input key={inputKey} type="file" multiple accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFiles([...(e.target.files ?? [])])} aria-label="Arquivos do Gerenciador" />
+      <div className="ads-generate">
+        <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} aria-label="Tipo de análise do arquivo">
+          <option value="diario">Diário (último dia do arquivo)</option>
+          <option value="semanal">Semanal (últimos 7 dias)</option>
+          <option value="mensal">Mensal (último mês)</option>
+        </select>
+        <button type="submit" className="btn btn-secondary" disabled={busy || !files.length}>
+          <Icon name="upload" size={16} /> {busy ? "Lendo…" : "Importar"}
+        </button>
+      </div>
+      <ErrorNote message={error} />
+      <details className="ads-guide">
+        <summary>Como exportar (e receber todo dia por e-mail)</summary>
+        <ol>
+          <li>
+            No Gerenciador de Anúncios, abra <strong>Relatórios</strong> (Ads Reporting) → <strong>Criar</strong> → <strong>Tabela dinâmica</strong>.
+          </li>
+          <li>
+            Período: <strong>últimos 14 dias</strong> (para o mensal, os últimos 2 meses). Linhas: <strong>Nome da conta</strong>, <strong>Nome da campanha</strong> e{" "}
+            <strong>Dia</strong>.
+          </li>
+          <li>
+            Métricas: Veiculação da campanha, Valor usado, Impressões, Alcance, Frequência, Cliques no link, Resultados e Indicador de resultado.
+          </li>
+          <li>
+            Para as dicas de público, salve mais três cópias do relatório trocando a divisão: <strong>Idade e Gênero</strong>, <strong>Região</strong> e{" "}
+            <strong>Plataforma e Posicionamento</strong> (mantenha Dia).
+          </li>
+          <li>
+            <strong>Exportar</strong> → CSV ou Excel (.xlsx). Para receber sozinho, use <strong>Agendar</strong> no relatório salvo: a Meta manda o arquivo por e-mail todo dia, e é só
+            enviá-lo aqui.
+          </li>
+        </ol>
+      </details>
+    </form>
   );
 }
 
@@ -749,6 +835,12 @@ function AccountsTab({ overview, onChange }: { overview: Overview; onChange: () 
           </p>
         ) : (
           <p className="muted">Ainda não conectada. A Central lê as campanhas pela API de Marketing da Meta, que é gratuita, e só com permissão de leitura: nada é alterado nos anúncios.</p>
+        )}
+        {!overview.connected && (
+          <p className="ads-hint">
+            Sem conta de desenvolvedor da Meta (ou com ela suspensa)? Não precisa do token: na aba <strong>Relatórios</strong>, importe o relatório exportado do Gerenciador de
+            Anúncios em CSV ou Excel. As avaliações e a agenda funcionam igual.
+          </p>
         )}
         {overview.lastError && <ErrorNote message={overview.lastError} />}
         {!overview.encryption && <ErrorNote message="Falta a variável TOKEN_ENCRYPTION_KEY no servidor para guardar o token com segurança." />}

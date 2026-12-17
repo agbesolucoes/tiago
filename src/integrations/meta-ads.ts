@@ -144,6 +144,15 @@ const RESULT_ACTIONS: [string, string][] = [
   ["purchase", "compras"],
 ];
 
+/** Nome do resultado para uma ação da Meta, ou null se não for conhecida. */
+export function labelForAction(action: string): string | null {
+  if (action === "reach") return "pessoas alcançadas";
+  if (action === "link_click") return "cliques no link";
+  if (action === "post_engagement") return "engajamentos";
+  if (action === "video_view") return "visualizações de vídeo";
+  return RESULT_ACTIONS.find(([t]) => t === action)?.[1] ?? null;
+}
+
 /** Escolhe o tipo de resultado pelo objetivo da campanha; o que não for de conversão cai em cliques, engajamento ou alcance. */
 export function resultTypeFor(objective: string | undefined, actions: InsightRow["actions"]): { action: string; label: string } {
   const has = (t: string) => Number(actions?.find((a) => a.action_type === t)?.value ?? 0) > 0;

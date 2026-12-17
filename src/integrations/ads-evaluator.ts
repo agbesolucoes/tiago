@@ -536,22 +536,37 @@ function sum(list: Metrics[]): Metrics {
   return finish(m);
 }
 
+/** De onde vêm os números: a API da Meta ou um arquivo exportado do Gerenciador. */
+export interface AdsSource {
+  insights(opts: { since: string; until: string; level: "campaign" | "account"; breakdowns?: string }): Promise<InsightRow[]>;
+  campaigns(): Promise<MetaCampaign[]>;
+  /** Tipo de resultado já informado pela fonte (o arquivo traz o indicador de cada campanha). */
+  resultType?(campaignId: string): { action: string; label: string } | null;
+}
+
+export function metaSource(token: string, accountId: string): AdsSource {
+  return {
+    insights: (o) => insights(token, accountId, o),
+    campaigns: () => listCampaigns(token, accountId),
+  };
+}
+
 export async function collectAccount(
-  token: string,
+  src: AdsSource,
   acc: { accountId: string; name: string; client: string | null; costGoal: number | null },
   kind: ReportKind,
   periods: Periods,
 ): Promise<AccountReport | null> {
   const [ws, we] = periods.window;
   // Janela primeiro: conta sem gasto na janela nem no período não gasta as outras consultas.
-  const win = await insights(token, acc.accountId, { level: "campaign", since: ws, until: we });
+  const win = await src.insights({ level: "campaign", since: ws, until: we });
   const same = (a: [string, string], b: [string, string]) => a[0] === b[0] && a[1] === b[1];
-  const cur = same(periods.current, periods.window) ? win : await insights(token, acc.accountId, { level: "campaign", since: periods.current[0], until: periods.current[1] });
-  const campaigns = await listCampaigns(token, acc.accountId).catch(() => [] as MetaCampaign[]);
+  const cur = same(periods.current, periods.window) ? win : await src.insights({ level: "campaign", since: periods.current[0], until: periods.current[1] });
+  const campaigns = await src.campaigns().catch(() => [] as MetaCampaign[]);
   const activeIds = new Set(campaigns.filter((c) => c.effective_status === "ACTIVE").map((c) => c.id));
   const spent = [...win, ...cur].some((r) => Number(r.spend ?? 0) > 0);
   if (!spent && !activeIds.size) return null;
-  const base = await insights(token, acc.accountId, { level: "campaign", since: periods.baseline[0], until: periods.baseline[1] });
+  const base = await src.insights({ level: "campaign", since: periods.baseline[0], until: periods.baseline[1] });
 
   const byId = new Map<string, CampaignData>();
   const info = new Map(campaigns.map((c) => [c.id, c]));
@@ -563,7 +578,7 @@ export async function collectAccount(
     const meta = info.get(id);
     const objective = meta?.objective ?? any?.objective;
     const allActions = [...rows(win), ...rows(cur), ...rows(base)].flatMap((r) => r.actions ?? []);
-    const t = resultTypeFor(objective, allActions);
+    const t = src.resultType?.(id) ?? resultTypeFor(objective, allActions);
     // Campanhas sem gasto no período nem na janela e que não estão ativas não entram.
     const w = metricsOf(rows(win), t.action);
     const c = metricsOf(rows(cur), t.action);
@@ -598,7 +613,7 @@ export async function collectAccount(
     ] as const;
     for (const [dim, breakdowns] of dims) {
       try {
-        const rows = await insights(token, acc.accountId, { level: "account", since: ws, until: we, breakdowns });
+        const rows = await src.insights({ level: "account", since: ws, until: we, breakdowns });
         audience[dim] = segmentsOf(dim, rows, action);
         findings.push(...evaluateAudience(dim, audience[dim], label, ctx));
       } catch (e) {
@@ -640,11 +655,12 @@ const STATUS: Record<string, string> = {
 };
 const cell = (s: string) => s.replace(/\|/g, "\\|");
 
-export function buildMarkdown(kind: ReportKind, periods: Periods, accounts: AccountReport[], idle: string[], failed: { name: string; error: string }[]) {
+export function buildMarkdown(kind: ReportKind, periods: Periods, accounts: AccountReport[], idle: string[], failed: { name: string; error: string }[], note?: string) {
   const L: string[] = [];
   const cur = range(...periods.current);
   L.push(`# ${KIND_TITLE[kind]} — ${cur}`, "");
   L.push(`Período: **${cur}**, comparado com ${range(...periods.baseline)}. Frequência e público: ${range(...periods.window)}.`, "");
+  if (note) L.push(note, "");
 
   const total = sum(accounts.map((a) => a.totals.current));
   const totalBase = sum(accounts.map((a) => a.totals.baseline));
@@ -807,13 +823,16 @@ export async function runReport(deps: Deps, reportId: string, opts: { notify?: b
     } catch (e) {
       if (e instanceof MetaError && e.auth) throw e;
     }
-    const accounts = await db.select().from(adsAccounts).where(and(eq(adsAccounts.workspaceId, ws), eq(adsAccounts.monitored, true)));
+    // Contas que só existem por arquivo importado não são lidas na API.
+    const accounts = (await db.select().from(adsAccounts).where(and(eq(adsAccounts.workspaceId, ws), eq(adsAccounts.monitored, true)))).filter(
+      (a) => !a.accountId.startsWith("arquivo:"),
+    );
     const done: AccountReport[] = [];
     const idle: string[] = [];
     const failed: { name: string; error: string }[] = [];
     for (const acc of accounts) {
       try {
-        const r = await collectAccount(token, acc, report.kind, periods);
+        const r = await collectAccount(metaSource(token, acc.accountId), acc, report.kind, periods);
         if (r) done.push(r);
         else idle.push(acc.client ? `${acc.name} (${acc.client})` : acc.name);
         if (acc.lastError) await db.update(adsAccounts).set({ lastError: null }).where(eq(adsAccounts.id, acc.id));

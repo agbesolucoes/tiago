@@ -1,5 +1,12 @@
 # Avaliador de campanhas: conectar a Meta (grátis, só leitura)
 
+Há dois caminhos, ambos gratuitos:
+
+- **Sem conta de desenvolvedor**: exportar o relatório do Gerenciador de Anúncios (CSV ou Excel) e
+  importar na tela Campanhas → Relatórios. Veja "Importar o arquivo" no fim deste guia.
+- **Automático**: token da API de Marketing (passos 1 a 3 abaixo). Precisa de um app em developers.facebook.com,
+  que qualquer administrador do Business Manager com conta de desenvolvedor ativa pode criar.
+
 A tela **Campanhas** lê as contas de anúncios pela API de Marketing da Meta. A API é gratuita.
 O token usado tem só a permissão `ads_read`: ele consegue ler números, mas não cria, pausa nem
 altera nada nas campanhas.
@@ -55,3 +62,18 @@ fica 14 dias sem voltar. Marcada como "Em teste", ganha uma revisão na agenda e
 - **"o token da Meta venceu ou foi revogado"**: gere um novo token (passo 2.3) e cole em **Trocar token**.
 - **"não tem permissão para ler esta conta"**: a conta não foi atribuída ao usuário do sistema (passo 2.2).
 - **Conta não aparece**: atribua a conta ao usuário do sistema e clique em **Atualizar contas**.
+
+## Importar o arquivo (sem conta de desenvolvedor)
+
+1. Gerenciador de Anúncios → **Relatórios** → **Criar** → **Tabela dinâmica**.
+2. Período: últimos 14 dias (para o mensal, últimos 2 meses). Linhas: Nome da conta, Nome da campanha e **Dia**.
+3. Métricas: Veiculação da campanha, Valor usado, Impressões, Alcance, Frequência, Cliques no link,
+   Resultados e Indicador de resultado.
+4. Para as dicas de público, salve cópias do relatório com a divisão **Idade e Gênero**, **Região** e
+   **Plataforma e Posicionamento** (mantendo Dia).
+5. **Exportar** em CSV ou Excel (.xlsx) e enviar em Campanhas → Relatórios → Importar. Pode enviar
+   vários arquivos de uma vez.
+6. Para receber todo dia: **Agendar** o relatório salvo; a Meta manda o arquivo por e-mail.
+
+A importação usa as mesmas regras do caminho automático. A frequência sai aproximada, porque o
+arquivo traz o alcance de cada dia e a mesma pessoa pode contar em mais de um dia.
